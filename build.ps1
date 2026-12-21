@@ -30,11 +30,12 @@ try {
             Copy-Item -LiteralPath "$MinGW\licenses\$part" -Destination $licenses -Recurse -Force
         }
     }
-    Copy-Item -LiteralPath "$PSScriptRoot\README.md" -Destination $dist -Force
+    $readmes = @("$PSScriptRoot\README.md", "$PSScriptRoot\README.zh-CN.md")
+    Copy-Item -LiteralPath $readmes -Destination $dist -Force
     Compress-Archive -Path "$dist\*" -DestinationPath "$PSScriptRoot\DeedTrip-Windows-x64.zip" -Force
-    $source = @("src","assets","tests","docs",".gitattributes",".clang-format",".gitignore","build.ps1","README.md","CMakeLists.txt") |
+    $source = @("src","assets","tests","docs",".gitattributes",".clang-format",".gitignore","build.ps1","CMakeLists.txt") |
         ForEach-Object { Join-Path $PSScriptRoot $_ }
-    Compress-Archive -LiteralPath $source -DestinationPath "$PSScriptRoot\DeedTrip-source.zip" -Force
+    Compress-Archive -LiteralPath ($source + $readmes) -DestinationPath "$PSScriptRoot\DeedTrip-source.zip" -Force
     Write-Host "Ready: $dist\DeedTrip.exe"
 } finally {
     $env:Path = $originalPath

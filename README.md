@@ -1,120 +1,124 @@
 # DeedTrip · 地契之旅
 
-一款支持 **2–8 人**的 Windows 桌面地产棋游戏。可以和电脑玩、在同一台电脑上轮流玩，也可以在局域网里和朋友组局。三张地图对所有人数开放。
+**English** · [简体中文](./README.zh-CN.md)
 
-[下载 Windows x64 版](https://github.com/Hhj666-bot/DeedTrip/releases/latest/download/DeedTrip-Windows-x64.zip) · [查看发行记录](https://github.com/Hhj666-bot/DeedTrip/releases)
+DeedTrip is a property trading board game for **2–8 players on Windows**. Buy cities, upgrade them, and collect rent to build your net worth. Play against bots, take turns on one PC, or host a game on your local network. All three maps support every player count.
 
-**共同作者**　[Hhj666-bot](https://github.com/Hhj666-bot) · [HemXu](https://github.com/HemXu)
+[Download for Windows x64](https://github.com/Hhj666-bot/DeedTrip/releases/latest/download/DeedTrip-Windows-x64.zip) · [All releases](https://github.com/Hhj666-bot/DeedTrip/releases)
 
-![DeedTrip 地契之旅的八人对战棋盘](https://raw.githubusercontent.com/Hhj666-bot/DeedTrip/main/docs/board.png)
+**Co-authors**　[Hhj666-bot](https://github.com/Hhj666-bot) · [HemXu](https://github.com/HemXu)
 
-## 快速开始
+![An eight-player game of DeedTrip showing the board and player cards](https://raw.githubusercontent.com/Hhj666-bot/DeedTrip/main/docs/board.png)
 
-1. 完整解压 `DeedTrip-Windows-x64.zip`，双击 `DeedTrip.exe`。如果你在源码目录里，启动 `dist/DeedTrip.exe`。请保留 EXE 旁的 DLL 和插件文件夹，无需另装 Qt 或视频解码器。
-2. 在首页选择人数、轮数和地图。默认 4 人、20 轮、经典环游。切换地图时，外圈会同步预览格子。
-3. 选择一种玩法。轮到你时点击「掷骰子」，按落点决定是否买地或升级，然后结束回合。
+## Quick start
 
-| 模式 | 人数 | 如何开始 |
+The game interface is in Simplified Chinese. This guide includes the Chinese labels you'll see on screen.
+
+1. Extract the entire `DeedTrip-Windows-x64.zip` archive and double-click `DeedTrip.exe`. Keep the DLLs and plugin folders beside the executable. No separate Qt installation or video codecs are needed. If you used the build script, run `dist/DeedTrip.exe`.
+2. Choose a player count, round limit, and map. The default is four players and 20 rounds on Classic Tour. The board around the menu previews the selected route.
+3. Pick a mode below. On your turn, click **Roll** (掷骰子). Depending on where you land, you can buy a property (购入), upgrade it (升级), or pass (放弃并结束). Click **End turn** (结束回合) when prompted.
+
+| Mode | Players | How to start |
 | --- | --- | --- |
-| 人机对战 | 1 名真人和 1–7 名电脑 | 首页人数包含你自己。对局顶部可以开启电脑快进。 |
-| 同屏对战 | 1–8 名真人，另可添加 0–7 名电脑 | 点击模式卡片后单独设置真人和电脑人数，合计 2–8 人。 |
-| 局域网 | 真人和电脑合计 2–8 人 | 房主按实际到场人数开局，不用等满。默认不加电脑。 |
+| Solo (人机对战) | You and 1–7 bots | The player count on the home screen includes you. Turn on 电脑快进 to speed up bot turns. |
+| Shared PC (同屏对战) | 1–8 humans and 0–7 bots | Choose humans and bots separately on the next screen, for a total of 2–8 players. |
+| LAN (局域网) | 2–8 players, including any bots | The host can start as soon as two seats are filled. Bots are optional and off by default. |
 
-## 同屏对战怎么加电脑
+## Play on one PC
 
-点击首页的「同屏对战」，进入设置页。先选「真人人数」，再选「电脑人数」。例如两位朋友想玩四人局，选择 **2 名真人和 2 名电脑**。顶部会显示总人数和对应棋子。选择 0 名电脑即可开纯真人局。
+Choose **Shared PC** (同屏对战), then set the number of humans (真人人数) and bots (电脑人数). For a four-player game with a friend, choose **2 humans and 2 bots**. Choose zero bots for an all-human game. The top of the screen shows the total and the pieces in play.
 
-灰色数字表示该组合会少于 2 人或多于 8 人。选择 1 名真人时至少配 1 名电脑，选满 8 名真人时只能选 0 名电脑。调整真人数量时，电脑数量会随可用座位自动调整。
+Grayed-out choices would put the total outside the 2–8 player range. Changing the human count adjusts the bot count if needed. One human needs at least one bot, and eight humans fill every seat.
 
-选好轮数和地图后点击「开始对局」。真人按座位顺序轮流操作，轮到电脑时会自动行动。点击顶部「电脑快进」可以缩短等待。结算后点击「再来一局」会沿用当前配置。
+Pick a map and round limit, then click **Start game** (开始对局). Take turns in seat order. Bots play automatically. Use 电脑快进 at the top to speed up their turns. After the game, choose **Play again** (再来一局) to reuse the same settings.
 
-## 选择地图
+## Choose a map
 
-| 地图 | 格数 | 建议人数 | 路线 |
+| Map | Spaces | Suggested players | Route |
 | --- | ---: | --- | --- |
-| 小 · 沿海小环线 | 32 | 2–3 人 | 从大连、青岛一路到三亚、深圳。更快绕回起点，也更容易再次遇到同一块地。 |
-| 中 · 经典环游 | 40 | 4–5 人 | 保留原版城市、四座机场和租金表，适合第一次体验。 |
-| 大 · 环球大航线 | 52 | 6–8 人 | 途经利马、开罗、东京、悉尼等城市，包含五座机场，留出更多可买的地块。 |
+| Small · Coastal Loop (沿海小环线) | 32 | 2–3 | Visit Dalian, Qingdao, Sanya, and Shenzhen. Short laps bring you back to the same properties more often. |
+| Medium · Classic Tour (经典环游) | 40 | 4–5 | The original cities, four airports, and classic rent schedule make this a good first game. |
+| Large · World Tour (环球大航线) | 52 | 6–8 | Travel through Lima, Cairo, Tokyo, and Sydney, with five airports and more properties to buy. |
 
-人数建议只作参考。想要更频繁地碰面，可以用 8 人玩小图。想让大图有更多升级机会，可以选 40 轮。
+Try eight players on Coastal Loop for frequent encounters, or play 40 rounds on World Tour for more chances to upgrade.
 
-## 和朋友联机
+## Play over a LAN
 
-请所有人使用同一版本。此版本的联机协议已更新，与更名前的版本不兼容。
+Everyone should use the same version. Releases from before the game was renamed use an incompatible network protocol.
 
-### 建房与加入
+### Host or join a room
 
-1. 房主进入「局域网」，填写「我的昵称」，选择轮数，点击「创建房间」。默认游戏端口为 TCP 3002，占用时可以修改。
-2. 朋友进入「局域网」，先填写昵称，在「附近的房间」中找到房主并点击「加入」。也可以手动输入房主的 IPv4 地址和端口。
-3. 房主在大厅选择地图，点击「−」「+」调整电脑人数。电脑也占座，满员后想让朋友进来，先减掉一名电脑。每个人都会看到新的地图和座位列表。
-4. 真人和电脑合计达到 2 人，房主即可点击「开始对局」。两名真人直接玩，或者一名房主加七名电脑，都可以开局。
+1. **Host** — Open 局域网, enter a nickname (我的昵称), choose a round limit, and click **Create room** (创建房间). The default game port is TCP 3002. You can change it if it's already in use.
+2. **Guests** — Open 局域网, enter a nickname, find the host under **Nearby rooms** (附近的房间), and click **Join** (加入). You can also enter the host's IPv4 address and port manually.
+3. **In the lobby** — The host chooses the map and uses **−** and **+** to adjust the number of bots. Each bot takes one seat. If the room is full, remove a bot to make room for a friend. Everyone sees the updated map and seating list.
+4. **Start** — The host can click 开始对局 as soon as there are at least two players, including bots. Two humans can play on their own, or the host can play with up to seven bots.
 
-昵称可留空，默认使用「玩家 1」等座位名。最多输入 6 个字，重名时自动加数字区分。顶部「聊天」可以发消息。结算时由房主点击「再来一局」。
+Nicknames can be up to six characters long. Leave yours blank to use a seat name such as 玩家 1. The game adds a number to distinguish duplicate names. Open **Chat** (聊天) at the top to send messages. After the game, the host can start a rematch with 再来一局.
 
-### 断线、重连与接管
+### Disconnects, reconnects, and taking over a bot
 
-- **暂时掉线**。房主检测到对局中的客人断开后，为仍在比赛的玩家保留座位 60 秒。玩家卡显示倒计时。其他人照常行动，轮到断线的玩家才暂停等待。
-- **回到原座位**。客户端会尝试自动重连。在原电脑上重新打开游戏时，也可以从「附近的房间」或手动地址加入。程序在当前 Windows 用户设置中保留最近一次加入的房间标识和重连凭据。昵称不能用作重连凭据。同机多开时，建议保留原窗口。
-- **等待超时**。电脑接手并从原来的回合阶段继续。此后原座位不再专属，原玩家回来也需要选座。
-- **中途加入**。游戏中如有可接管的电脑，房间会标出「选座」。输入昵称后进入，查看各座位的现金、总资产和当前位置，再点击「接管」。可以接管开局添加的电脑，也可以接管掉线超时后托管的座位。保留期内的真人和已经破产的玩家不可选。多人同时选择时，由房主程序按接收顺序确认。
-- **继承的进度**。接管者继承棋子、现金、地产、升级、停留位置和回合进度。已经掷过的骰子不能重掷。中途加入者的资产走势图从加入时开始记录。
-- **房间边界**。大厅中离开的玩家直接腾出座位。房主电脑运行整场对局，房主关闭程序或离开后房间结束。没有房主迁移或离线存档。再来一局会保留仍在线的玩家和未被接管的原始电脑，移除离线客人的临时托管座位。
+- **During the first 60 seconds**, the host reserves a disconnected guest's seat if the guest is still in the game. Their player card shows a countdown. Play continues until it's their turn.
+- **To reclaim your seat**, let the client reconnect automatically or reopen the game on the same PC and join through the room list or the host's address. The game saves the last room ID and reconnect credentials under your Windows user account. A nickname alone won't restore a seat. If you run several clients on one PC, keep the original window open.
+- **When the timer expires**, a bot continues from the same point in the turn. The seat is now open to anyone. Returning players must also choose a seat.
+- **To join mid-game**, look for a room marked 选座. Enter a nickname, compare each bot's cash, net worth, and location, then click **Take over** (接管). You can take over an original bot or one that replaced a disconnected player. Reserved seats and bankrupt players are unavailable. The host processes competing requests in the order they arrive.
+- **When you take over**, you keep the piece, cash, properties, upgrades, position, and turn progress. If the bot already rolled, you play that roll. Your net worth chart starts when you join.
+- **When someone leaves the lobby**, their seat opens immediately. The host's PC runs the game. If the host leaves or closes the app, the room closes. There is no host migration or offline save. A rematch keeps connected players and original bots nobody took over. It drops temporary bots that were covering for disconnected guests.
 
-### 找不到房间时
+### If you can't find a room
 
-- 确认设备处于同一局域网，双方使用相同版本。房主可以在大厅查看地址和端口。
-- 自动发现使用 UDP 3003。广播受限时，改用 IPv4 地址和 TCP 端口手动加入。同机多开可以使用 `127.0.0.1`。
-- 如果手动加入也失败，检查房主是否已开房、端口是否正确，以及专用网络的防火墙和路由器设备隔离设置。已开局且没有可接管或待重连座位的房间会从列表消失。
-- 本游戏面向可信局域网，房间没有密码，连接未加密。不要把游戏端口开放到公网。
+- Check that everyone is on the same LAN and game version. The host can see the address and port in the lobby.
+- Discovery uses UDP 3003. If the network blocks broadcasts, enter the host's IPv4 address and TCP port manually. Use `127.0.0.1` for multiple clients on one PC.
+- If a direct connection fails, check that the room is open and the port matches. Check the host's firewall settings for private networks and the router's client isolation settings. A game in progress disappears from the list when there are no seats to take over or reclaim.
+- Use a trusted LAN. Rooms have no password and connections are unencrypted. Keep the game ports off the public internet.
 
-## 对局规则
+## Rules
 
-每人初始现金 $1,000。每回合掷一枚六面骰。走过起点获得 $200，正好停在起点共获 $300。
+Each player starts with **$1,000** and rolls one six-sided die per turn. Collect $200 for passing Start or $300 total for landing on it.
 
-- **城市**。无主时可以购买，再次抵达自己的城市可升级，最高 5 级。购买或升级后须保留至少 $1。其他玩家到访时支付当前等级租金。
-- **机场及公用事业**。机场租金为同一业主持有的机场数量乘以 $25。水厂或电力公司的费用为点数乘以 $4，两家属于同一人时为点数乘以 $10。
-- **特殊格**。宝箱会给奖金，机遇可能带来收入或支出。度假岛发放 $300。入狱后移动到探监格并跳过下一回合，正常到访探监格不受罚。
-- **胜负**。现金归零就会破产，地产归还。只剩一人时立即获胜。20 轮或 40 轮结束时按总资产排名，同分并列。总资产为现金、地产原价和升级投入之和。不限轮数时玩到只剩一人。
+- **Cities** — Buy an unowned city or upgrade one you own when you land on it, up to level 5. You must keep at least $1 after a purchase or upgrade. Visitors pay rent based on the city's current level.
+- **Airports and utilities** — Airport rent is $25 times the number of airports held by that owner. At the waterworks or electric company, pay four times the die roll, or ten times the roll if one player owns both.
+- **Special spaces** — Treasure chests pay cash. Chance can give you money or cost you money. Vacation Island pays $300. If sent to jail, move to Just Visiting and skip your next turn. Landing on Just Visiting normally carries no penalty.
+- **Winning** — When your cash reaches zero, you go bankrupt and return your properties to the bank. The last player standing wins immediately. After 20 or 40 rounds, the highest net worth wins, with ties allowed. Net worth includes cash, property purchase prices, and upgrade costs. Unlimited games continue until one player remains.
 
-点击任意格可以查看地契和各级租金。地块上的小棋子表示业主，圆点表示升级等级。将鼠标移到玩家卡片上可高亮其地产。结算时将鼠标移到资产图上，可查看每轮的数值。
+Click a space to see its deed and rent schedule. A small piece marks the owner, and dots show the upgrade level. Hover over a player card to highlight that player's properties. On the results screen, hover over the chart to inspect net worth by round.
 
-| 快捷键 | 操作 |
+| Control | Action |
 | --- | --- |
-| 空格 | 掷骰，或在无需购买决策时结束回合 |
-| B | 购买或升级 |
-| E | 放弃购买并结束，或正常结束回合 |
-| F11 / Esc | 切换全屏 / 返回 |
-| 鼠标滚轮 | 打开「全部记录」或「聊天」后查看较早的消息 |
-| 回车 | 在聊天输入框里发送消息 |
+| Space | Roll, or end the turn when there is no purchase decision |
+| B | Buy or upgrade |
+| E | Pass on a purchase and end the turn, or end a regular turn |
+| F11 / Esc | Toggle full screen / Go back |
+| Mouse wheel | Scroll through earlier entries in the full log (全部记录) or chat (聊天) |
+| Enter | Send a message while the chat input is focused |
 
-## 从源码构建
+## Build from source
 
-使用 Qt Creator 打开 `CMakeLists.txt`，选择 Qt 6.5 以上桌面套件。项目采用 C++20、Qt Widgets、Qt Network 和 Qt Test。已在 Qt 6.8.3、MinGW 13.1 x64、CMake 与 Ninja 下验证。
+Open `CMakeLists.txt` in Qt Creator with a Qt 6.5 or newer desktop kit. The project uses C++20, CMake 3.21 or newer, Qt Widgets, Qt Network, and Qt Test. The tested Windows setup uses Qt 6.8.3, MinGW 13.1 x64, CMake, and Ninja.
 
-在源码目录中打开 PowerShell。确保 CMake 和 Ninja 在 PATH 中可用，把下方路径替换成你自己的 Qt 和 MinGW 目录。
+For a command-line build, open PowerShell in the repository root with CMake and Ninja on your `PATH`. Adjust the Qt and MinGW paths for your installation.
 
 ```powershell
 ./build.ps1 -Qt C:\Qt\6.8.3\mingw_64 -MinGW C:\Qt\Tools\mingw1310_64
 ```
 
-脚本会构建项目、运行测试、部署到 `dist/`，并更新 Windows 发行包和源码包。只需运行测试时，在能找到 Qt 和 MinGW 运行库的开发环境中执行以下命令。
+The script builds the game, runs the tests, deploys to `dist/`, and creates the Windows and source archives. To rerun just the tests, use a shell with the Qt and MinGW runtime libraries on your `PATH`.
 
 ```powershell
 ctest --test-dir build --output-on-failure
 ./build/game_tests.exe --full-grace
 ```
 
-普通测试使用缩短的重连等待时间。`--full-grace` 额外验证实际的 60 秒等待。测试包含三张地图与 2–8 人的 630 局模拟、同机 TCP 对战、UDP 房间发现、断线重连、选座冲突及窗口操作。窗口截图输出到 `build/`。
+The standard suite shortens the reconnect window. Use `--full-grace` to test the full 60 seconds as well. Tests cover 630 simulated games across all three maps and player counts from 2 to 8, local TCP games, UDP discovery, reconnects, competing seat requests, and UI interactions. Window screenshots are saved in `build/`.
 
-| 文件 | 职责 |
+| File | Responsibility |
 | --- | --- |
-| `src/board.cpp` | 路线、城市、价格和租金表 |
-| `src/game.*` | 掷骰、行动、电脑策略、结算 |
-| `src/session.*` | 房主判定、座位管理、状态同步、重连与接管 |
-| `src/finder.*` | 局域网广播与房间发现 |
-| `src/art.*`、`src/window.*` | 绘图、动画、界面和交互 |
-| `tests/tests.cpp`、`tests/smoke.cpp` | 规则、网络与窗口测试 |
+| `src/board.cpp` | Routes, cities, prices, and rent schedules |
+| `src/game.*` | Dice, actions, bot strategy, and scoring |
+| `src/session.*` | Host decisions, seats, state synchronization, reconnects, and takeovers |
+| `src/finder.*` | LAN broadcasts and room discovery |
+| `src/art.*`, `src/window.*` | Drawing, animation, and interaction |
+| `tests/tests.cpp`, `tests/smoke.cpp` | Rules, networking, and UI tests |
 
-## 运行库
+## Runtime libraries
 
-Windows 发行包动态链接 Qt 6.8.3 的 Core、Gui、Widgets、Network 及相关插件，使用 GNU LGPL v3。Qt 版权归 The Qt Company Ltd. 及其他贡献者所有。[Qt 官方归档](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/)提供对应的 qtbase 源码。发行包的 `licenses/gcc/COPYING3.LIB` 和 `COPYING3` 含 LGPL v3 和 GPL v3 文本，其他运行库许可和 GCC 运行库例外见 `licenses/`。
+The Windows package dynamically links Qt 6.8.3 Core, Gui, Widgets, Network, and related plugins under the GNU LGPL v3. Copyright belongs to The Qt Company Ltd. and other contributors. The matching qtbase source is available in the [Qt archive](https://download.qt.io/archive/qt/6.8/6.8.3/submodules/). The package includes the LGPL v3 and GPL v3 texts in `licenses/gcc/COPYING3.LIB` and `licenses/gcc/COPYING3`. See `licenses/` for the other runtime licenses and the GCC Runtime Library Exception.
