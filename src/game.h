@@ -1,0 +1,73 @@
+#pragma once
+#include <QStringList>
+#include <array>
+#include <vector>
+#include <random>
+
+namespace rich {
+constexpr int MaxSeats = 8;
+enum class MapId { Small, Medium, Large };
+inline bool validMap(int id) {
+    return id >= int(MapId::Small) && id <= int(MapId::Large);
+}
+enum class Kind { Start, City, Airport, Utility, Treasure, Chance, Tax, Luxury, Visit, Holiday, Detain };
+struct Tile {
+    QString name;
+    Kind kind;
+    int price = 0;
+    int group = -1;
+    int build = 0;
+    std::array<int, 6> rates{};
+    QString description() const;
+    QString label() const { return kind == Kind::Airport ? name + "机场" : name; }
+};
+struct Board {
+    MapId id;
+    QString name;
+    QString recommended;
+    int columns, rows;
+    std::vector<Tile> tiles;
+    int size() const { return int(tiles.size()); }
+    int jail() const { return columns - 1; }
+    const Tile &operator[](int i) const { return tiles[i]; }
+};
+const Board &layout(MapId id);
+struct Player {
+    QString name;
+    bool bot = false;
+    int cash = 1000;
+    int position = 0;
+    bool skip = false;
+};
+struct Deed {
+    int owner = -1;
+    int level = 0;
+};
+enum class Phase { Roll, Decide, End, Finished };
+enum class Action { Roll, Invest, End };
+struct Game {
+    std::vector<Player> players;
+    std::vector<Deed> deeds;
+    Game(MapId id = MapId::Medium) : deeds(layout(id).size()), mapId(id) {}
+    const Board &map() const { return layout(mapId); }
+    int size() const { return int(deeds.size()); }
+    int current = 0, round = 1, limit = 20, dice = 0, revision = 0;
+    Phase phase = Phase::Roll;
+    QStringList log;
+    QString result;
+    int count(int seat, Kind kind) const;
+    int assets(int seat) const;
+    int rent(int pos) const;
+    int offer() const;
+    bool canInvest() const;
+    Action strategy() const;
+    void record(const QString &line);
+    bool act(int seat, Action action, std::mt19937 &random);
+
+  private:
+    MapId mapId;
+    void land(int roll, int event);
+    void next();
+    void finish();
+};
+} // namespace rich

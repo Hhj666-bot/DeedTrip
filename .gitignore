@@ -1,0 +1,14 @@
+build/
+dist/
+*.zip
+*.user
+.qtcreator/
+.vs/
+.idea/
+CMakeUserPresets.json
+*.exe
+*.dll
+*.o
+*.obj
+*.pdb
+*.log

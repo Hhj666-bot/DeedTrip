@@ -1,0 +1,359 @@
+#include "session.h"
+#include "finder.h"
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QThread>
+#include <iostream>
+#include <cstdlib>
+using namespace rich;
+
+#define CHECK(test)                                                                                          \
+    do {                                                                                                     \
+        if (!(test)) {                                                                                       \
+            std::cerr << __LINE__ << " failed: " << #test << std::endl;                                      \
+            std::exit(1);                                                                                    \
+        }                                                                                                    \
+    } while (false)
+static std::mt19937 rng{123};
+Game fresh() {
+    Game g;
+    g.players = {{"a"}, {"b"}};
+    return g;
+}
+void land(Game &g, int tile) {
+    auto copy = rng;
+    int dice = std::uniform_int_distribution<int>(1, 6)(copy);
+    g.players[g.current].position = (tile + g.size() - dice) % g.size();
+    CHECK(g.act(g.current, Action::Roll, rng));
+}
+void rules() {
+    auto g = fresh();
+    CHECK(!g.act(1, Action::Roll, rng));
+    CHECK(!g.act(0, Action::End, rng));
+    CHECK(!g.act(0, Action::Invest, rng));
+    land(g, 39);
+    CHECK(!g.act(0, Action::Roll, rng));
+    CHECK(g.act(0, Action::Invest, rng));
+    CHECK(g.players[0].cash == 600 && g.assets(0) == 1000);
+    CHECK(!g.act(0, Action::Invest, rng));
+    CHECK(g.act(0, Action::End, rng));
+    land(g, 39);
+    CHECK(g.players[1].cash == 950 && g.players[0].cash == 650);
+    CHECK(g.act(1, Action::End, rng));
+    land(g, 39);
+    CHECK(g.act(0, Action::Invest, rng) && g.rent(39) == 200);
+    g = fresh();
+    g.players[0].cash = 400;
+    land(g, 39);
+    CHECK(!g.act(0, Action::Invest, rng));
+    g = fresh();
+    land(g, 0);
+    CHECK(g.players[0].cash == 1300);
+    g = fresh();
+    land(g, 32);
+    CHECK(g.players[0].skip && g.players[0].position == g.map().jail());
+    CHECK(g.act(0, Action::End, rng));
+    land(g, 12);
+    CHECK(g.act(1, Action::End, rng) && g.current == 1 && g.round == 2);
+    g = fresh();
+    g.deeds[10] = {1, 0};
+    g.deeds[28] = {1, 0};
+    land(g, 10);
+    CHECK(g.players[0].cash == 1000 - g.dice * 10);
+    g = fresh();
+    g.deeds[5] = {1, 0};
+    g.deeds[15] = {1, 0};
+    g.deeds[39] = {0, 4};
+    g.players[0].cash = 30;
+    land(g, 15);
+    CHECK(g.phase == Phase::Finished && g.deeds[39].owner == -1 && g.players[1].cash == 1030);
+    CHECK(!g.act(g.current, Action::End, rng));
+    for (auto map : {MapId::Small, MapId::Medium, MapId::Large}) {
+        const auto &b = layout(map);
+        CHECK(b.size() == 2 * (b.columns + b.rows - 2));
+        CHECK(b[0].kind == Kind::Start && b[b.jail()].kind == Kind::Visit);
+        CHECK(b[b.size() / 2].kind == Kind::Holiday && b[b.size() / 2 + b.jail()].kind == Kind::Detain);
+        g = Game(map);
+        g.players = {{"a"}, {"b"}};
+        land(g, b.size() / 2 + b.jail());
+        CHECK(g.players[0].position == b.jail() && g.players[0].skip);
+        g = Game(map);
+        g.players = {{"a"}, {"b"}};
+        land(g, 0);
+        CHECK(g.players[0].cash == 1300);
+        for (int i = 0; i < b.size(); ++i) {
+            auto &tile = b[i];
+            if (tile.kind == Kind::City)
+                CHECK(tile.group >= 0 && tile.group < 8 && tile.rates[5] > 0);
+        }
+    }
+    for (int i = 0; i < 630; ++i) {
+        g = Game(MapId(i % 3));
+        for (int j = 0; j < 2 + i % 7; ++j)
+            g.players.push_back({QString::number(j)});
+        while (g.phase != Phase::Finished) {
+            CHECK(g.players[g.current].cash > 0 && g.revision < 481 &&
+                  g.players[g.current].position < g.size());
+            CHECK(g.act(g.current, g.strategy(), rng));
+            for (auto d : g.deeds)
+                CHECK(d.owner < 0 || (g.players[d.owner].cash > 0 && d.level <= 5));
+        }
+    }
+}
+template <class F> bool until(F f, int limit = 3000) {
+    QElapsedTimer t;
+    t.start();
+    while (!f() && t.elapsed() < limit) {
+        QCoreApplication::processEvents();
+        QThread::msleep(1);
+    }
+    return f();
+}
+void network() {
+    Session host, a, b, c, extra;
+    Finder finder;
+    CHECK(finder.start());
+    CHECK(host.host(0, 20, MapId::Medium, "海风"));
+    auto port = host.address.section(' ', -1).toUShort();
+    auto listed = [&](int players) {
+        return std::any_of(finder.rooms().begin(), finder.rooms().end(), [&](const Room &r) {
+            return r.port == port && r.players == players && r.limit == 20;
+        });
+    };
+    CHECK(until(([&] { return listed(1); })));
+    int id = 1;
+    for (auto guest : {&a, &b, &c}) {
+        guest->join("127.0.0.1", port, "海风");
+        CHECK(until([&] { return guest->seat == id; }));
+        ++id;
+    }
+    CHECK(until([&] { return listed(4); }));
+    CHECK(c.game.players[0].name == "海风" && c.game.players[1].name == "海风2" &&
+          c.game.players[3].name == "海风4");
+    host.setBots(4);
+    CHECK(until([&] { return c.bots() == 4 && listed(8); }));
+    extra.join("127.0.0.1", port);
+    CHECK(until([&] { return extra.mode == Session::Idle; }));
+    host.setBots(0);
+    host.start();
+    CHECK(until([&] { return c.playing; }));
+    // A started room withdraws its announcement at once.
+    CHECK(until([&] { return !listed(4) && !listed(8); }));
+    a.say("Roll the dice : 6");
+    CHECK(until([&] { return !b.chat.isEmpty(); }));
+    CHECK(host.game.revision == 0);
+    CHECK(b.chat.back().startsWith("海风2  "));
+    host.play(Action::Roll);
+    host.play(Action::End);
+    CHECK(until([&] { return a.myTurn(); }));
+    a.play(Action::Roll);
+    a.play(Action::Roll);
+    CHECK(until([&] { return c.game.revision == 3; }));
+    CHECK(c.game.dice == host.game.dice);
+    a.reset();
+    CHECK(until([&] { return host.reserved(1); }));
+    CHECK(c.seat == 3);
+    host.start();
+    CHECK(until([&] { return c.seat == 2 && c.game.revision == 0 && !c.game.players[1].bot; }));
+    Session *rooms[] = {&host, &b, &c};
+    while (host.game.phase != Phase::Finished) {
+        auto revision = host.game.revision;
+        rooms[host.game.current]->play(host.game.strategy());
+        CHECK(until([&] { return b.game.revision == revision + 1 && c.game.revision == revision + 1; }));
+        CHECK(host.game.log == c.game.log && host.game.current == b.game.current);
+    }
+    CHECK(host.game.result == b.game.result && b.game.result == c.game.result);
+    host.start();
+    CHECK(until([&] { return b.game.revision == 0 && c.game.phase == Phase::Roll; }));
+    b.reset();
+    c.reset();
+    host.reset();
+}
+void extendedNetwork() {
+    Session host;
+    Session guests[8];
+    Finder finder;
+    CHECK(finder.start());
+    CHECK(host.host(0, 20, MapId::Small));
+    auto port = host.address.section(' ', -1).toUShort();
+    host.start();
+    CHECK(!host.playing && !host.bots());
+    host.setBots(8);
+    CHECK(!host.bots());
+    host.setBots(2);
+    for (int i = 0; i < 5; ++i) {
+        guests[i].join("127.0.0.1", port);
+        CHECK(until([&] { return guests[i].seat == i + 1 && guests[i].bots() == 2; }));
+        CHECK(guests[i].game.size() == 32 && !guests[i].game.players[i + 1].bot);
+    }
+    host.setMap(MapId::Large);
+    CHECK(until([&] { return guests[0].game.size() == 52 && guests[4].game.size() == 52; }));
+    CHECK(until([&] {
+        for (auto &r : finder.rooms())
+            if (r.port == port && r.players == 8 && r.bots == 2 && r.map == MapId::Large)
+                return true;
+        return false;
+    }));
+    host.setBots(0);
+    for (int i = 5; i < 7; ++i) {
+        guests[i].join("127.0.0.1", port);
+        CHECK(until([&] { return guests[i].seat == i + 1; }));
+    }
+    guests[7].join("127.0.0.1", port);
+    CHECK(until([&] { return guests[7].mode == Session::Idle; }));
+    host.start();
+    CHECK(until([&] { return guests[6].playing; }));
+    CHECK(host.humans() == 8 && !host.bots());
+    host.setMap(MapId::Small);
+    CHECK(host.game.size() == 52);
+    for (int i = 0; i < 8; ++i) {
+        Session &turn = i ? guests[i - 1] : host;
+        CHECK(until([&] { return turn.myTurn(); }));
+        turn.play(Action::Roll);
+        CHECK(until([&] { return turn.game.phase != Phase::Roll; }));
+        turn.play(Action::End);
+    }
+    CHECK(until([&] { return host.game.round == 2 && guests[6].game.round == 2; }));
+    guests[0].reset();
+    CHECK(until([&] { return host.reserved(1); }));
+    host.reset(); // The disconnected player's peer slot is empty.
+    CHECK(until([&] { return guests[6].reconnecting; }));
+    CHECK(host.host(0, 20, MapId::Small));
+    host.setBots(7);
+    host.start();
+    CHECK(host.playing && host.game.players.size() == 8 && host.game.players.back().bot);
+    host.start();
+    CHECK(host.bots() == 7 && host.game.players.back().bot && host.game.size() == 32);
+    host.reset();
+    CHECK(host.host(0, 20, MapId::Small));
+    host.setBots(1);
+    guests[0].join("127.0.0.1", host.address.section(' ', -1).toUShort());
+    CHECK(until([&] { return guests[0].seat == 1; }));
+    host.start();
+    host.play(Action::Roll);
+    host.play(Action::End);
+    CHECK(until([&] { return guests[0].myTurn(); }));
+    guests[0].play(Action::Roll);
+    CHECK(until([&] { return guests[0].game.phase != Phase::Roll; }));
+    guests[0].play(Action::End);
+    CHECK(until([&] { return host.game.current == 2 && host.game.dice > 0; }));
+    CHECK(until([&] { return guests[0].game.players[2].position == host.game.players[2].position; }));
+    host.start();
+    CHECK(until([&] {
+        return guests[0].game.revision == 0 && guests[0].bots() == 1 && guests[0].game.players[2].bot;
+    }));
+}
+
+void takeover() {
+    Session host(nullptr, 1650), original, fresh, rival;
+    CHECK(host.host(0, 20, MapId::Large));
+    auto port = host.address.section(' ', -1).toUShort();
+    original.join("127.0.0.1", port, "小明");
+    CHECK(until([&] { return original.seat == 1; }));
+    host.setBots(1);
+    host.start();
+    host.game.players[1].cash = 739;
+    host.game.deeds[44] = {1, 2};
+    host.play(Action::Roll);
+    host.play(Action::End);
+    CHECK(until([&] { return original.myTurn(); }));
+    original.reset();
+    CHECK(until([&] { return host.reserved(1); }));
+    CHECK(host.remaining(1) > 0 && !host.game.players[1].bot);
+    fresh.join("127.0.0.1", port, "阿星");
+    CHECK(until([&] { return fresh.choosing; }));
+    fresh.take(1);
+    original.join("127.0.0.1", port);
+    CHECK(until([&] { return original.myTurn() && !host.reserved(1); }));
+    CHECK(original.game.players[1].cash == 739 && fresh.choosing && original.game.players[1].name == "小明");
+    original.reset();
+    CHECK(until([&] { return fresh.reserved(1); }));
+    CHECK(until([&] { return fresh.available() == 2; }));
+    rival.join("127.0.0.1", port, "小月");
+    CHECK(until([&] { return rival.choosing; }));
+    fresh.take(1);
+    rival.take(1);
+    CHECK(until([&] { return fresh.seat == 1 || rival.seat == 1; }));
+    auto &won = fresh.seat == 1 ? fresh : rival;
+    auto &lost = fresh.seat == 1 ? rival : fresh;
+    CHECK(won.game.players[1].name == (&won == &fresh ? "阿星" : "小月"));
+    CHECK(won.myTurn() && won.game.deeds[44].level == 2 && won.game.players[1].cash == 739);
+    CHECK(lost.choosing && !lost.myTurn());
+    lost.take(2);
+    CHECK(until([&] { return lost.seat == 2 && host.bots() == 0 && !host.available(); }));
+    CHECK(won.game.map().id == MapId::Large && won.game.deeds[44].owner == 1);
+    won.play(Action::Roll);
+    CHECK(until([&] { return won.game.phase != Phase::Roll; }));
+    won.play(Action::End);
+    CHECK(until([&] { return lost.myTurn(); }));
+    host.reset();
+}
+void automaticRecovery(bool realTime) {
+    Session host(nullptr, realTime ? 60000 : 3600), guest;
+    CHECK(host.host(0, 20));
+    guest.join("127.0.0.1", host.address.section(' ', -1).toUShort());
+    CHECK(until([&] { return guest.seat == 1; }));
+    host.start();
+    host.play(Action::Roll);
+    host.play(Action::End);
+    CHECK(until([&] { return guest.myTurn(); }));
+    guest.play(Action::Roll);
+    CHECK(until([&] { return guest.game.phase != Phase::Roll; }));
+    auto before = guest.game;
+    auto *s = guest.findChild<QTcpSocket *>();
+    CHECK(s);
+    s->abort();
+    CHECK(until([&] { return guest.reconnecting && host.reserved(1); }));
+    CHECK(until([&] { return guest.myTurn() && !host.reserved(1); }));
+    CHECK(guest.game.revision == before.revision && guest.game.phase == before.phase &&
+          guest.game.players[1].position == before.players[1].position);
+    guest.reset();
+    CHECK(until([&] { return host.reserved(1); }));
+    QElapsedTimer t;
+    t.start();
+    CHECK(until([&] { return host.game.players[1].bot; }, realTime ? 62000 : 5200));
+    CHECK(t.elapsed() >= (realTime ? 59900 : 3500));
+    CHECK(until([&] { return host.myTurn(); }, 5000));
+    std::cout << "Auto reconnect and timeout takeover passed after " << t.elapsed() << "ms" << std::endl;
+}
+void sharedSeats() {
+    Session room;
+    for (int people = 1; people <= MaxSeats; ++people) {
+        for (int bots = 0; bots <= MaxSeats; ++bots) {
+            room.reset();
+            room.local(Session::Shared, people, bots, 20, MapId::Small);
+            if (people + bots < 2 || people + bots > MaxSeats) {
+                CHECK(!room.playing);
+                continue;
+            }
+            CHECK(room.playing && room.humans() == people && room.bots() == bots);
+            CHECK(int(room.game.players.size()) == people + bots);
+            for (int i = 0; i < people + bots; ++i)
+                CHECK(room.game.players[i].bot == (i >= people));
+            for (int i = 0; i < people; ++i) {
+                CHECK(room.myTurn() && room.game.current == i);
+                room.play(Action::Roll);
+                room.play(Action::End);
+            }
+            if (bots) {
+                CHECK(!room.myTurn());
+                int rev = room.game.revision;
+                room.play(Action::Roll);
+                CHECK(rev == room.game.revision);
+            }
+            room.start();
+            CHECK(room.myTurn() && room.game.current == 0 && room.humans() == people && room.bots() == bots);
+            CHECK(room.game.players.back().bot == (bots > 0));
+        }
+    }
+}
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    automaticRecovery(app.arguments().contains("--full-grace"));
+    rules();
+    sharedSeats();
+    network();
+    extendedNetwork();
+    takeover();
+    std::cout << "Rules, 630 simulated games, LAN discovery, seats and rematch passed" << std::endl;
+}
