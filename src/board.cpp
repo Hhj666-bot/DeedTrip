@@ -36,7 +36,7 @@ const Tile start{"起点", Start}, chest{"宝箱", Treasure}, tax{"所得税", T
     visit{"探监", Visit}, holiday{"度假岛", Holiday}, jail{"入狱", Detain}, luxury{"奢侈税", Luxury},
     water{"自来水厂", Utility, 150}, power{"电力公司", Utility, 150};
 
-// Routes start at the lower right. The group index selects both country and color.
+// Routes start at the lower right. The group index selects the country.
 // clang-format off
 const Board coast{
     MapId::Small, "沿海小环线", "2–3 人", 10, 8,

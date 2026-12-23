@@ -32,6 +32,8 @@ try {
     }
     $readmes = @("$PSScriptRoot\README.md", "$PSScriptRoot\README.zh-CN.md")
     Copy-Item -LiteralPath $readmes -Destination $dist -Force
+    $docs = New-Item -ItemType Directory -Force -Path "$dist\docs"
+    Copy-Item -LiteralPath "$PSScriptRoot\docs\board.png" -Destination $docs -Force
     Compress-Archive -Path "$dist\*" -DestinationPath "$PSScriptRoot\DeedTrip-Windows-x64.zip" -Force
     $source = @("src","assets","tests","docs",".gitattributes",".clang-format",".gitignore","build.ps1","CMakeLists.txt") |
         ForEach-Object { Join-Path $PSScriptRoot $_ }

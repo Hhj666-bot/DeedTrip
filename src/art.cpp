@@ -1,4 +1,5 @@
 #include "art.h"
+#include <QHash>
 #include <QPainterPath>
 #include <cmath>
 
@@ -330,7 +331,7 @@ QColor tileColor(const rich::Tile &t) {
     using enum rich::Kind;
     switch (t.kind) {
     case City:
-        return groups[t.group];
+        return brand;
     case Airport:
         return "#3E6E80";
     case Utility:
@@ -388,6 +389,128 @@ QString deedSubtitle(const rich::Game &game, int pos, const rich::CitySet &set) 
 }
 
 namespace {
+// Draw a cropped flag once per country, with a lighter centre for the city label.
+QPixmap flag(const QString &country) {
+    static QHash<QString, QPixmap> flags;
+    if (flags.contains(country))
+        return flags.value(country);
+    QPixmap image(150, 120);
+    image.fill(Qt::white);
+    QPainter p(&image);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.scale(1.5, 1.5);
+    p.setPen(Qt::NoPen);
+    const QColor red("#C42639"), blue("#16346F"), green("#008252"), yellow("#FFD340"), white(Qt::white);
+    auto star = [&](double x, double y, double r, QColor c, int tips = 5) {
+        QPolygonF poly;
+        for (int i = 0; i < 2 * tips; ++i) {
+            double a = i * 3.14159265 / tips, radius = i % 2 ? r * .42 : r;
+            poly << QPointF(x + radius * std::sin(a), y - radius * std::cos(a));
+        }
+        p.setBrush(c);
+        p.drawPolygon(poly);
+    };
+    auto line = [&](QPointF a, QPointF b, double w, QColor c) {
+        p.setPen(QPen(c, w));
+        p.drawLine(a, b);
+        p.setPen(Qt::NoPen);
+    };
+    QRectF all(0, 0, 100, 80);
+    if (country == "巴西") {
+        p.fillRect(all, green);
+        p.setBrush(yellow);
+        p.drawPolygon(QPolygonF{{-14, 40}, {50, 2}, {114, 40}, {50, 78}});
+        p.setBrush(blue);
+        p.drawEllipse(QPointF(50, 40), 24, 24);
+        p.setClipRegion(QRegion(26, 16, 48, 48, QRegion::Ellipse));
+        line({20, 31}, {80, 48}, 5, white);
+        p.setClipping(false);
+    } else if (country == "意大利" || country == "法国") {
+        p.fillRect(QRectF(0, 0, 31, 80), country == "法国" ? blue : green);
+        p.fillRect(QRectF(69, 0, 31, 80), red);
+    } else if (country == "德国" || country == "埃及") {
+        bool germany = country == "德国";
+        p.fillRect(QRectF(0, 0, 100, 25), germany ? QColor("#222222") : red);
+        p.fillRect(QRectF(0, 25, 100, 30), germany ? red : white);
+        p.fillRect(QRectF(0, 55, 100, 25), germany ? yellow : QColor("#151515"));
+        if (!germany) {
+            p.setBrush(goldDeep);
+            p.drawPolygon(
+                QPolygonF{{35, 28}, {51, 33}, {65, 28}, {65, 51}, {55, 45}, {50, 54}, {45, 45}, {35, 51}});
+        }
+    } else if (country == "中国" || country == "越南") {
+        p.fillRect(all, red);
+        if (country == "中国") {
+            star(22, 32, 21, yellow);
+            for (QPointF pt : {QPointF(49, 9), QPointF(59, 23), QPointF(59, 41), QPointF(49, 55)})
+                star(pt.x(), pt.y(), 6, yellow);
+        } else
+            star(50, 40, 37, yellow);
+    } else if (country == "美国") {
+        for (int i = 0; i < 5; ++i)
+            p.fillRect(QRectF(0, i * 18, 100, 9), red);
+        p.fillRect(QRectF(0, 0, 49, 45), blue);
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                star(7 + 16 * j + (i % 2) * 3, 7 + i * 15, 5, white);
+    } else if (country == "英国" || country == "澳大利亚") {
+        p.fillRect(all, blue);
+        p.save();
+        if (country == "澳大利亚") {
+            p.scale(.53, .43);
+            p.setClipRect(all);
+        }
+        for (int i = 0; i < 2; ++i) {
+            line({0, 80. * i}, {100, 80. * (1 - i)}, 15, white);
+            line({0, 80. * i}, {100, 80. * (1 - i)}, 6, red);
+        }
+        for (int w : {25, 14}) {
+            line({50, 0}, {50, 80}, w, w == 25 ? white : red);
+            line({0, 40}, {100, 40}, w, w == 25 ? white : red);
+        }
+        p.restore();
+        if (country == "澳大利亚") {
+            star(25, 58, 16, white, 7);
+            for (QPointF pt : {QPointF(76, 12), QPointF(61, 35), QPointF(91, 29), QPointF(76, 65)})
+                star(pt.x(), pt.y(), 8, white, 7);
+        }
+    } else if (country == "日本") {
+        p.setBrush(red);
+        p.drawEllipse(QPointF(50, 40), 30, 30);
+    } else if (country == "韩国") {
+        p.translate(50, 40);
+        p.rotate(32);
+        p.setBrush(blue);
+        p.drawEllipse(QPointF(), 23, 23);
+        p.setBrush(red);
+        p.drawPie(QRectF(-23, -23, 46, 46), 0, 180 * 16);
+        p.drawEllipse(QPointF(-11.5, 0), 11.5, 11.5);
+        p.setBrush(blue);
+        p.drawEllipse(QPointF(11.5, 0), 11.5, 11.5);
+        for (int j = 0; j < 2; ++j) {
+            for (int i = 0; i < 3; ++i) {
+                const double x = 31 + i * 5;
+                for (int side : {-1, 1}) {
+                    const bool split = j ? (side > 0) == (i == 1) : side > 0;
+                    line({side * x, -10}, {side * x, split ? -3. : 10.}, 3, ink);
+                    if (split)
+                        line({side * x, 3}, {side * x, 10}, 3, ink);
+                }
+            }
+            p.rotate(-64);
+        }
+    }
+    p.resetTransform();
+    QRadialGradient veil(75, 60, 88);
+    veil.setColorAt(0, QColor(255, 253, 248, 221));
+    veil.setColorAt(1, QColor(255, 253, 248, 130));
+    p.fillRect(image.rect(), veil);
+    p.end();
+    image = image.scaled(30, 24, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    flags.insert(country, image);
+    return image;
+}
+
 Icon iconOf(const rich::Tile &t) {
     using enum rich::Kind;
     switch (t.kind) {
@@ -426,8 +549,6 @@ void tile(QPainter &p, QRectF r, const rich::Board &map, int id, const rich::Dee
     QColor bg = paper;
     if (corner)
         bg = id == 0 ? gold : mix(paper, tileColor(t), 0.16);
-    if (owned)
-        bg = mix(paper, colors[deed.owner], 0.15);
     if (s.trail)
         bg = mix(bg, gold, 0.3);
     if (s.hover && !corner)
@@ -440,17 +561,24 @@ void tile(QPainter &p, QRectF r, const rich::Board &map, int id, const rich::Dee
 
     // Colour band on the side facing the board centre, like a printed board.
     QRectF c = r;
-    if (city) {
+    if (city || owned) {
         QPainterPath clip;
         clip.addRoundedRect(r, 9, 9);
         p.save();
         p.setClipPath(clip);
-        const double band = compact ? 8 : 11;
+        if (city) {
+            const auto image = flag(map.countries[t.group]);
+            p.setOpacity(s.hover || s.trail ? .55 : .85);
+            p.drawPixmap(r.adjusted(1, 1, -1, -1), image, image.rect());
+            p.setOpacity(1);
+        }
+        const double band = !owned ? 0 : compact ? 8 : 11;
         QRectF b = sd == 0   ? QRectF(r.left(), r.top(), r.width(), band)
                    : sd == 1 ? QRectF(r.right() - band, r.top(), band, r.height())
                    : sd == 2 ? QRectF(r.left(), r.bottom() - band, r.width(), band)
                              : QRectF(r.left(), r.top(), band, r.height());
-        p.fillRect(b, groups[t.group]);
+        if (owned)
+            p.fillRect(b, colors[deed.owner]);
         p.restore();
         c = sd == 0   ? c.adjusted(0, band, 0, 0)
             : sd == 1 ? c.adjusted(0, 0, -band, 0)
@@ -482,7 +610,7 @@ void tile(QPainter &p, QRectF r, const rich::Board &map, int id, const rich::Dee
     if (city) {
         text(p, {c.left() + 1, y - 22, c.width() - 2, 26}, t.name, t.name.size() > 3 ? 14 : 16, ink, 700);
         if (!owned) {
-            text(p, {c.left(), y + 3, c.width(), 22}, "$" + QString::number(t.price), 14, muted, 500);
+            text(p, {c.left(), y + 3, c.width(), 22}, "$" + QString::number(t.price), 14, felt, 600);
             return;
         }
         ownerRow(y + (compact ? 6 : 9));
@@ -490,13 +618,13 @@ void tile(QPainter &p, QRectF r, const rich::Board &map, int id, const rich::Dee
         p.setPen(Qt::NoPen);
         for (int i = 0; i < 5; ++i) {
             p.setBrush(i < deed.level ? colors[deed.owner].darker(115) : QColor(0, 0, 0, 30));
-            p.drawEllipse(QPointF(x + (i - 2) * 9, y + (compact ? 22 : 26)), 2.35, 2.35);
+            p.drawEllipse(QPointF(x + (i - 2) * 9, y + (compact ? 20 : 26)), 2.35, 2.35);
         }
         return;
     }
     QColor fg = tileColor(t);
     icon(p, iconOf(t), {x, y - (t.price ? (compact ? 18 : 19) : 11)}, t.price ? (compact ? 17 : 21) : 24, fg);
-    text(p, {r.left() + 2, y + (t.price ? (compact ? -10 : -6) : 7), r.width() - 4, 22}, t.name, 14, ink,
+    text(p, {c.left() + 2, y + (t.price ? (compact ? -10 : -6) : 7), c.width() - 4, 22}, t.name, 14, ink,
          700);
     if (t.price) {
         if (owned)

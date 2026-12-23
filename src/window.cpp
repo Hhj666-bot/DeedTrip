@@ -4,6 +4,7 @@
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QIntValidator>
+#include <QRegularExpressionValidator>
 #include <QLocale>
 #include <cmath>
 #include <numeric>
@@ -90,7 +91,7 @@ Window::Window(QWidget *parent)
     : QWidget(parent), session(this), ip(new QLineEdit(this)), port(new QLineEdit(this)),
       input(new QLineEdit(this)), nick(new QLineEdit(this)), atlas(map(1100, 580)) {
     session.rememberSeat = true;
-    setWindowTitle("DeedTrip  ·  地契之旅");
+    setWindowTitle("DeedTrip  ·  地契之旅  " DEEDTRIP_VERSION);
     setMinimumSize(880, 547);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -113,7 +114,17 @@ Window::Window(QWidget *parent)
     port->setValidator(new QIntValidator(1, 65535, port));
     input->setMaxLength(80);
     input->setPlaceholderText("输入消息，回车发送");
-    for (auto edit : {nick, ip, port, input}) {
+    for (int i = 0; i < 2; ++i) {
+        auto *e = tradeCash[i] = new QLineEdit(this);
+        e->setObjectName(i ? "wantCash" : "giveCash");
+        e->setPlaceholderText("0");
+        e->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9]{0,8}"), e));
+        connect(e, &QLineEdit::textChanged, this, [this, i](const QString &s) {
+            (i ? draft.want : draft.give).cash = s.isEmpty() ? 0 : s.toInt();
+            update();
+        });
+    }
+    for (auto edit : {nick, ip, port, input, tradeCash[0], tradeCash[1]}) {
         edit->setStyleSheet("QLineEdit {border:1px solid #DDD2BA; background:#FFFFFF; color:#1E2B2A; "
                             "border-radius:10px; padding:0 10px; selection-background-color:#13766A;} "
                             "QLineEdit:focus {border:2px solid #13766A;}");
@@ -176,7 +187,7 @@ void Window::effect(qint64 until) {
 }
 double Window::cashAt(int seat, qint64 now) const {
     const auto &g = session.game;
-    if (g.phase == Phase::Finished || seat >= int(shownCash.size()))
+    if (g.phase == Phase::Finished || g.phase == Phase::Rescue || seat >= int(shownCash.size()))
         return g.players[seat].cash;
     const auto &t = shownCash[seat];
     if (now <= t.start)
@@ -196,6 +207,9 @@ void Window::fields() {
     position(ip, {474, 448, 214, 42}, page == Page::Lan && popup == Dialog::None);
     position(port, {696, 448, 72, 42}, page == Page::Lan && popup == Dialog::None);
     position(input, {424, 642, 472, 44}, popup == Dialog::Chat);
+    for (int i = 0; i < 2; ++i)
+        position(tradeCash[i], {356. + i * 402, 313, 134, 36},
+                 popup == Dialog::Trade && !draft.id && draft.to >= 0);
 }
 
 void Window::resizeEvent(QResizeEvent *) {
@@ -276,10 +290,29 @@ void Window::changed() {
         overlay(Dialog::None);
     if (page != target)
         showPage(target);
+    if (g.phase == Phase::Rescue && (previous.phase != Phase::Rescue || previous.current != g.current) &&
+        session.myTurn() && popup != Dialog::Leave)
+        overlay(Dialog::None);
+    if (popup == Dialog::Portfolio && (g.phase == Phase::Finished || g.players[session.localSeat()].out ||
+                                       (session.mode == Session::Shared && g.current != previous.current)))
+        overlay(Dialog::None);
+    if (popup == Dialog::Trade) {
+        auto changedSeat = [&](int i) {
+            return i >= 0 && (i >= int(g.players.size()) || i >= int(previous.players.size()) ||
+                              g.players[i].assetVersion != previous.players[i].assetVersion);
+        };
+        if (g.phase == Phase::Finished || changedSeat(draft.from) || changedSeat(draft.to) ||
+            (draft.id && std::none_of(g.trades.cbegin(), g.trades.cend(),
+                                      [this](const Trade &t) { return t.id == draft.id; })))
+            overlay(Dialog::None);
+    }
+    if (popup == Dialog::Sell && (g.phase == Phase::Finished || session.localSeat() != saleOwner ||
+                                  g.players[saleOwner].assetVersion != saleVersion))
+        overlay(Dialog::None);
     // Keep the bank open until the host confirms the balance change.
     if (popup == Dialog::Bank) {
         const int seat = session.localSeat();
-        if (g.phase == Phase::Finished || !g.players[seat].cash ||
+        if (g.phase == Phase::Finished || g.players[seat].out ||
             (session.mode == Session::Shared && g.current != previous.current) ||
             g.players[seat].principal != previous.players[seat].principal)
             overlay(Dialog::None);
@@ -426,9 +459,13 @@ void Window::keyPressEvent(QKeyEvent *e) {
         full();
     if (popup != Dialog::None || page != Page::Match)
         return;
+    if (e->key() == Qt::Key_T && session.game.phase != Phase::Finished) {
+        openTrade();
+        return;
+    }
     if (e->key() == Qt::Key_L && session.game.phase != Phase::Finished && moving < 0) {
         const auto &player = session.game.players[session.localSeat()];
-        if (player.cash && !player.bot)
+        if (!player.out && !player.bot)
             overlay(Dialog::Bank);
         return;
     }
@@ -682,9 +719,17 @@ void Window::header(QPainter &p) {
         art::rect(p, {r.left() + (on ? 125. : 109.), r.top() + 13, 14, 14}, 7, Qt::white);
     }
     if (match && g.phase != Phase::Finished) {
+        const int pending = std::count_if(g.trades.cbegin(), g.trades.cend(), [this](const Trade &t) {
+            return session.mode == Session::Shared || t.to == session.seat;
+        });
+        QRectF deals(450, 12, 96, 40);
+        art::rect(p, deals, 12, pending ? gold : QColor(255, 255, 255, 20));
+        text(p, deals, pending ? QString("待交易  %1").arg(pending) : QString("交易  T"), 15,
+             pending ? ink : onDark, 600);
+        hit(deals, [this] { openTrade(); });
         auto r = slot(84);
         const auto &player = g.players[session.localSeat()];
-        if (player.cash && !player.bot && moving < 0)
+        if (!player.out && !player.bot && moving < 0)
             link(p, r, "银行", [this] { overlay(Dialog::Bank); }, Bank, true);
         else {
             icon(p, Bank, {r.left() + 18, r.center().y()}, 19, muted);
@@ -709,7 +754,7 @@ void Window::board(QPainter &p) {
         s.hover = cell.contains(mouse) && popup == Dialog::None;
         s.active = match && g.phase != Phase::Finished && g.players[g.current].position == i && moving < 0;
         s.occupied = match && std::any_of(g.players.begin(), g.players.end(),
-                                          [i](const Player &a) { return a.cash && a.position == i; });
+                                          [i](const Player &a) { return !a.out && a.position == i; });
         s.trail = trail[i];
         if (g.deeds[i].owner >= 0 && g.map()[i].kind != Kind::Utility)
             s.rent = g.rent(i);
@@ -733,11 +778,11 @@ void Window::drawPlayers(QPainter &p) {
     auto &g = session.game;
     for (int i = 0; i < int(g.players.size()); ++i) {
         const auto &a = g.players[i];
-        if (!a.cash || i == moving)
+        if (a.out || i == moving)
             continue;
         int n = 0, k = 0;
         for (int j = 0; j < int(g.players.size()); ++j)
-            if (j != moving && g.players[j].cash && g.players[j].position == a.position) {
+            if (j != moving && !g.players[j].out && g.players[j].position == a.position) {
                 if (j < i)
                     ++k;
                 ++n;
@@ -848,7 +893,7 @@ void Window::start(QPainter &p) {
     };
     const Mode modes[] = {
         {"人机对战", QString("你与 %1 名电脑对手").arg(seats - 1), Play,
-         [this] { session.local(Session::Solo, 1, seats - 1, rounds, preferred, rate); }},
+         [this] { session.local(Session::Solo, 1, seats - 1, rounds, preferred, rate, startingCash); }},
         {"同屏对战", "设置真人与电脑人数", Users,
          [this] {
              if (sharedHumans + sharedBots != seats) {
@@ -903,7 +948,21 @@ void Window::start(QPainter &p) {
     text(p, {318, 608, 44, 46}, "地图", 14, muted, 600, left);
     maps(p, {363, 605, 639, 52});
     rateControl(p, 318, 663);
-    text(p, {582, 665, 420, 28}, "每轮按未还本金计息   ·   点击棋盘查看地契", 13, muted, 400, right);
+    cashControl(p, 740, 663);
+}
+
+void Window::cashControl(QPainter &p, double x, double y) {
+    const bool host = session.mode == Session::Host;
+    const int value = host ? session.game.startingCash : startingCash;
+    auto change = [this, host](int cash) {
+        startingCash = cash;
+        if (host)
+            session.setCash(cash);
+    };
+    text(p, {x, y, 78, 32}, "初始金额", 14, ink, 600, left);
+    button(p, {x + 80, y, 39, 32}, "−", [=] { change(value - CashStep); }, false, -1, value > CashStep);
+    text(p, {x + 119, y, 104, 32}, money(value), 16, brand, 700);
+    button(p, {x + 223, y, 39, 32}, "+", [=] { change(value + CashStep); }, false, -1, value < MaxCash);
 }
 
 void Window::rateControl(QPainter &p, double x, double y) {
@@ -947,12 +1006,12 @@ void Window::sharedSetup(QPainter &p) {
     choice(p, {493, 445, 423, 44}, {"20 轮", "40 轮", "不限"}, {20, 40, 0}, &rounds);
     maps(p, {404, 506, 512, 52});
     rateControl(p, 404, 566);
-    text(p, {650, 568, 266, 28}, "每轮结束时按未还本金计息", 13, muted, 500, right);
+    cashControl(p, 654, 566);
     button(
         p, {404, 609, 512, 52}, "开始对局",
         [this] {
             seats = sharedHumans + sharedBots;
-            session.local(Session::Shared, sharedHumans, sharedBots, rounds, preferred, rate);
+            session.local(Session::Shared, sharedHumans, sharedBots, rounds, preferred, rate, startingCash);
         },
         true, Play);
 }
@@ -1014,8 +1073,8 @@ void Window::lobby(QPainter &p) {
             [this] {
                 addressIndex = 0;
                 copiedUntil = 0;
-                if (!port->hasAcceptableInput() ||
-                    !session.host(port->text().toUShort(), rounds, preferred, nick->text(), rate)) {
+                if (!port->hasAcceptableInput() || !session.host(port->text().toUShort(), rounds, preferred,
+                                                                 nick->text(), rate, startingCash)) {
                     problem = "端口不可用，请尝试其他端口";
                     overlay(Dialog::Error);
                 }
@@ -1086,25 +1145,28 @@ void Window::lobby(QPainter &p) {
         }
         if (host) {
             rateControl(p, 403, 492);
-            text(p, {658, 490, 82, 36}, "电脑人数", 14, ink, 600, left);
+            cashControl(p, 655, 492);
+            text(p, {403, 630, 82, 36}, "电脑人数", 14, ink, 600, left);
             button(
-                p, {744, 490, 50, 36}, "−", [this] { session.setBots(session.bots() - 1); }, false, -1,
+                p, {490, 630, 50, 36}, "−", [this] { session.setBots(session.bots() - 1); }, false, -1,
                 session.bots() > 0);
-            text(p, {796, 490, 70, 36}, QString::number(session.bots()), 17, ink, 700);
+            text(p, {540, 630, 48, 36}, QString::number(session.bots()), 17, ink, 700);
             button(
-                p, {867, 490, 50, 36}, "+", [this] { session.setBots(session.bots() + 1); }, false, -1,
+                p, {588, 630, 50, 36}, "+", [this] { session.setBots(session.bots() + 1); }, false, -1,
                 total < MaxSeats);
             maps(p, {403, 549, 514, 52});
         } else {
             text(p, {398, 510, 524, 36},
                  session.game.map().name + QString("  ·  %1 格").arg(session.game.size()), 18, brand, 700);
             text(p, {398, 551, 524, 30},
-                 QString("贷款利率 %1% / 轮   ·   由房主设置").arg(session.game.interestRate), 14, muted,
-                 500);
+                 QString("贷款利率 %1% / 轮   ·   初始金额 %2   ·   由房主设置")
+                     .arg(session.game.interestRate)
+                     .arg(money(session.game.startingCash)),
+                 14, muted, 500);
         }
         button(
-            p, {403, 624, 514, 48}, host ? "开始对局" : "等待房主开始", [this] { session.start(); }, true, -1,
-            host && total >= 2);
+            p, host ? QRectF(667, 624, 250, 48) : QRectF(403, 624, 514, 48),
+            host ? "开始对局" : "等待房主开始", [this] { session.start(); }, true, -1, host && total >= 2);
     }
 }
 
@@ -1117,7 +1179,7 @@ void Window::takeover(QPainter &p) {
     int row = 0;
     for (int i = 1; i < int(g.players.size()); ++i) {
         auto &a = g.players[i];
-        if (!session.reserved(i) && (!a.bot || !a.cash))
+        if (!session.reserved(i) && (!a.bot || a.out))
             continue;
         const double y = 280 + row++ * 56;
         QRectF r(402, y, 516, 49);
@@ -1225,7 +1287,7 @@ void Window::players(QPainter &p) {
         p.translate(slot.topLeft());
         p.scale(slot.width() / 236, slot.width() / 236);
         p.translate(-slot.topLeft());
-        if (!a.cash)
+        if (a.out)
             p.setOpacity(0.5);
         if (live) {
             p.setPen(Qt::NoPen);
@@ -1249,16 +1311,19 @@ void Window::players(QPainter &p) {
             tags << "托管";
         if (a.skip)
             tags << "暂停一轮";
-        else if (!a.cash)
+        else if (a.out)
             tags << "已破产";
         else
             tags << "净资产 " + money(g.assets(i));
         text(p, {r.left() + 68, r.top() + 38, r.width() - 78, 20}, tags.join(" · "), 12,
              a.skip ? loss : muted, 500, left);
         text(p, {r.right() - 120, r.top() + 11, 106, 28},
-             a.cash ? money(qRound(cashAt(i, clock.elapsed()))) : "破产", 20, a.cash ? ink : muted, 700,
-             right);
-        // One chip per property, in board order and in the tile's colour.
+             !a.out ? money(qRound(cashAt(i, clock.elapsed()))) : "破产", 20,
+             a.out        ? muted
+             : a.cash < 0 ? loss
+                          : ink,
+             700, right);
+        // One chip per property, in board order and in the owner's colour.
         double x = r.left() + 16;
         int shown = 0, owned = 0;
         for (int t = 0; t < g.size(); ++t)
@@ -1277,7 +1342,7 @@ void Window::players(QPainter &p) {
                 text(p, {x, r.top() + 70, 40, 20}, QString("+%1").arg(owned - shown), 12, muted, 700, left);
                 break;
             }
-            art::rect(p, {x, r.top() + 70, 11, 20}, 3, tileColor(g.map()[t]));
+            art::rect(p, {x, r.top() + 70, 11, 20}, 3, colors[i]);
             if (g.deeds[t].level)
                 text(p, {x, r.top() + 70, 11, 20}, QString::number(g.deeds[t].level), 10, Qt::white, 700);
             x += 15;
@@ -1312,7 +1377,13 @@ void Window::turn(QPainter &p) {
     token(p, g.current, {586, 210}, 20);
     text(p, {602, 190, 146, 40}, who, who.size() > 9 ? 14 : 16, ink, 700);
     p.restore();
-    if (rolling || busy) {
+    if (g.phase == Phase::Rescue && !busy) {
+        text(p, {417, 257, 486, 50}, "破产保护", 28, loss, 700);
+        text(p, {417, 310, 486, 38}, QString("现金 %1   ·   还需 %2").arg(money(a.cash), money(1 - a.cash)),
+             20, ink, 700);
+        text(p, {417, 356, 486, 34}, g.result + "，现金恢复到正数后继续", 15, muted, 500);
+        text(p, {417, 395, 486, 32}, "剩余可借额度  " + money(LoanLimit - a.principal), 15, brand, 600);
+    } else if (rolling || busy) {
         const int ms = busy ? int(motion.elapsed()) : 10000;
         const int face = ms < 420 ? (ms / 65) % 6 + 1 : g.dice ? g.dice : 5;
         const double t = std::min(1., ms / 420.);
@@ -1355,6 +1426,14 @@ void Window::turn(QPainter &p) {
                       : "等待对方操作") +
                  QString("·").repeated(dots),
              16, muted, 600);
+    } else if (g.phase == Phase::Rescue) {
+        button(
+            p, {453, 456, 200, 54}, "银行借款", [this] { overlay(Dialog::Bank); }, true, Bank,
+            a.principal < LoanLimit);
+        button(
+            p, {667, 456, 200, 54}, "选择地产回收", [this] { overlay(Dialog::Portfolio); }, false, House,
+            std::any_of(g.deeds.cbegin(), g.deeds.cend(),
+                        [&](const Deed &d) { return d.owner == g.current; }));
     } else if (rolling) {
         button(p, {545, 456, 230, 56}, "掷骰子", [this] { action(Action::Roll); }, true, Dice, true, "空格");
     } else if (g.canInvest()) {
@@ -1380,7 +1459,8 @@ void Window::miniDeed(QPainter &p, QRectF r, int id, double appear) {
     p.translate(-r.center());
     shadow(p, r, 16, 12, 8, 40);
     art::rect(p, r, 16, paper, edge);
-    const QColor band = tileColor(t), fg = band.lightness() > 150 ? ink : QColor(Qt::white);
+    const QColor band = d.owner >= 0 ? colors[d.owner] : slab,
+                 fg = band.lightness() > 150 ? ink : QColor(Qt::white);
     QPainterPath clip;
     clip.addRoundedRect(r, 16, 16);
     p.save();
@@ -1490,7 +1570,7 @@ void Window::results(QPainter &p) {
             text(p, {x + 5, y, 23, 34}, QString::number(i + 1), 14, i == 0 ? goldDeep : muted, 700);
             token(p, id, {x + 44, y + 17}, 19);
             text(p, {x + 63, y, 87, 34}, g.players[id].name, 14, ink, 700, left);
-            text(p, {x + 144, y, 90, 34}, g.players[id].cash ? money(g.assets(id)) : "已破产", 15,
+            text(p, {x + 144, y, 90, 34}, !g.players[id].out ? money(g.assets(id)) : "已破产", 15,
                  i == 0 ? goldDeep : ink, 700, right);
             continue;
         }
@@ -1502,7 +1582,7 @@ void Window::results(QPainter &p) {
         text(p, {508, y, 110, 34}, g.players[id].name, 15, ink, 700, left);
         art::rect(p, {622, y + 14, 130, 6}, 3, QColor(0, 0, 0, 18));
         art::rect(p, {622, y + 14, std::max(6., 130 * g.assets(id) / best), 6}, 3, colors[id]);
-        text(p, {760, y, 110, 34}, g.players[id].cash ? money(g.assets(id)) : "已破产", 15,
+        text(p, {760, y, 110, 34}, !g.players[id].out ? money(g.assets(id)) : "已破产", 15,
              i == 0 ? goldDeep : ink, 700, right);
     }
     bool host = session.mode != Session::Guest;
@@ -1693,6 +1773,12 @@ void Window::journal(QPainter &p, QRectF area, const QStringList &lines) {
 void Window::dialog(QPainter &p) {
     auto close = [this] { overlay(Dialog::None); };
     switch (popup) {
+    case Dialog::Trade:
+        return tradePanel(p);
+    case Dialog::Sell:
+        return salePanel(p);
+    case Dialog::Portfolio:
+        return portfolio(p);
     case Dialog::Bank:
         return bank(p);
     case Dialog::Tile:
@@ -1717,16 +1803,18 @@ void Window::dialog(QPainter &p) {
         link(p, {box.right() - 56, 132, 40, 40}, {}, close, Close);
         text(p, {460, 150, 400, 45}, "游戏规则", 26, ink, 700);
         QStringList lines = {
-            "每人持有 $1,000，轮流掷一枚骰子。所有人行动一次为一轮。",
+            QString("每人初始 %1，轮流掷骰子。所有人行动一次为一轮。")
+                .arg(
+                    money(session.playing || page == Page::Lobby ? session.game.startingCash : startingCash)),
             "经过起点获得 $200，正好停在起点共获得 $300。",
             "抵达空地可以购入，回到自己的城市可以升级，最高 5 级。",
-            "其他玩家到访时支付租金。点击任意格可查看价格与规则。",
-            "集齐同色城市，该国各级租金提高。3 城加 20%，4 城加 30%。",
-            "现金归零即破产，所有地产归还。仅剩一人时该玩家获胜。",
+            "国旗标国家，色条标地主。点自己的地产可按总投入的 70% 回收。",
+            "同国城市集齐后租金提高。3 城加 20%，4 城加 30%。",
+            "现金为零仍可行动。负数时须借款或卖地恢复正余额，否则破产。",
             QString("最多借 $1,000，按剩余本金每轮收取 %1% 利息，可提前还款。")
                 .arg(session.playing || page == Page::Lobby ? session.game.interestRate : rate),
             "到达轮数上限后，按现金加地产与升级投入、减未还本金排名。",
-            "不限轮数时一直玩到只剩一人。入狱后自动跳过下一回合。"};
+            "按 T 交易现金与地产。任一方资产变化，相关报价立即失效。"};
         for (int i = 0; i < lines.size(); ++i) {
             double y = 204. + i * 32;
             art::rect(p, {389, y + 6, 22, 22}, 11, "#FFF1D2");
@@ -1790,7 +1878,9 @@ void Window::bank(QPainter &p) {
     const auto close = [this] { overlay(Dialog::None); };
     card(p, {350, 168, 620, 484}, 22);
     icon(p, Bank, {398, 210}, 26, brand);
-    text(p, {424, 190, 220, 40}, "银行", 22, ink, 700, left);
+    text(p, {424, 190, 120, 40}, "银行", 22, ink, 700, left);
+    if (g.phase != Phase::Rescue || seat == g.current)
+        link(p, {548, 190, 145, 40}, "地产回收", [this] { overlay(Dialog::Portfolio); }, House);
     token(p, seat, {754, 210}, 18);
     text(p, {774, 190, 126, 40}, a.name, 15, ink, 600, left);
     link(p, {914, 190, 40, 40}, {}, close, Close);
@@ -1828,12 +1918,13 @@ void Window::bank(QPainter &p) {
          repay ? after(a.principal - bankAmount)
                : (!a.principal               ? "暂无贷款"
                   : bankAmount > a.principal ? "超过未还本金"
-                                             : "还款后至少保留 $1"),
+                                             : "现金不足"),
          13, muted, 500);
     rule(p, 380, 551, 560);
     text(p, {380, 562, 560, 28},
-         QString("每轮结束时按剩余本金收取 %1% 单利，现金归零即破产。").arg(g.interestRate), 14, ink, 500);
-    const bool risk = repay && a.cash - bankAmount <= g.interest(a.principal - bankAmount);
+         QString("每轮结束时按剩余本金收取 %1% 单利，负余额须借款或卖地自救。").arg(g.interestRate), 14, ink,
+         500);
+    const bool risk = repay && a.cash - bankAmount < g.interest(a.principal - bankAmount);
     text(p, {380, 594, 560, 26},
          risk ? "还款后现金不足以支付本轮利息，请预留资金。" : "净资产已扣除未还本金。按 Esc 返回棋盘。", 13,
          risk ? loss : muted, 500);
@@ -1846,7 +1937,7 @@ void Window::deed(QPainter &p, QRectF box) {
     auto d = g.deeds[selected];
     auto close = [this] { overlay(Dialog::None); };
     card(p, box, 22);
-    QColor band = tileColor(t);
+    QColor band = d.owner >= 0 ? colors[d.owner] : t.price ? slab : tileColor(t);
     QColor fg = band.lightness() > 150 ? ink : QColor(Qt::white);
     QPainterPath clip;
     clip.addRoundedRect(box, 22, 22);
@@ -1908,6 +1999,17 @@ void Window::deed(QPainter &p, QRectF box) {
         QRectF r(box.center().x() - 140, table + 6, 280, 50);
         art::rect(p, r, 12, "#F8F3E8");
         text(p, r, "当前机票费 " + money(g.rent(selected)), 17, ink, 700);
+    }
+    if (page == Page::Match && g.phase != Phase::Finished && d.owner >= 0 && d.owner == session.localSeat() &&
+        (g.phase != Phase::Rescue || d.owner == g.current) && !g.players[d.owner].bot) {
+        button(p, {box.left() + 30, box.top() + 334, 242, 48}, "银行回收  " + money(g.resale(selected)),
+               [this, owner = d.owner] {
+                   saleOwner = owner;
+                   saleVersion = session.game.players[owner].assetVersion;
+                   overlay(Dialog::Sell);
+               });
+        button(p, {box.left() + 284, box.top() + 334, 160, 48}, "返回棋盘", close, true);
+        return;
     }
     button(p, {box.center().x() - 129, box.top() + (t.kind == Kind::City ? 334 : 317), 258, 49}, "返回棋盘",
            close, true);

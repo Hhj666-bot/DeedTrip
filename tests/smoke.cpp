@@ -103,15 +103,16 @@ int main(int argc, char **argv) {
     click(610, 506);
     if (room->mode != rich::Session::Host)
         return 5;
-    click(890, 507);
-    click(890, 507);
+    click(895, 507);
+    click(610, 648);
+    click(610, 648);
     click(831, 575);
     save("bots");
     if (room->bots() != 2 || room->game.size() != 52 || room->game.interestRate != 5)
         return 13;
-    click(770, 507);
-    click(640, 649);
-    if (!room->playing || room->game.players.size() != 2)
+    click(510, 648);
+    click(780, 649);
+    if (!room->playing || room->game.players.size() != 2 || room->game.players[1].cash != 1100)
         return 14;
     click(1246, 32);
     click(559, 503);
@@ -124,6 +125,41 @@ int main(int argc, char **argv) {
         return 15;
     save("eight");
     const auto initial = room->game;
+    room->game.deeds[1] = {0, 2};
+    room->game.deeds[3] = {1, 1};
+    room->game.deeds[4] = {2, 0};
+    room->game.deeds[7] = {3, 0};
+    room->game.deeds[12] = {4, 0};
+    room->game.deeds[23] = {5, 1};
+    room->game.deeds[25] = {6, 1};
+    room->game.deeds[45] = {7, 2};
+    save("owners");
+    click(493, 32);
+    click(350, 415);
+    click(795, 415);
+    w.findChild<QLineEdit *>("wantCash")->setText("25");
+    save("trade");
+    click(920, 660);
+    if (room->game.trades.size() != 1)
+        return 38;
+    click(493, 32);
+    save("review");
+    click(970, 661);
+    if (!room->game.trades.empty() || room->game.deeds[3].owner != 0 || room->game.players[0].cash != 1125)
+        return 39;
+    room->game.players[0].cash = -42;
+    room->game.phase = rich::Phase::Rescue;
+    room->game.result = "费用已结算";
+    save("rescue");
+    click(770, 481);
+    save("portfolio");
+    click(434, 277);
+    save("sale");
+    click(775, 509);
+    if (room->game.deeds[3].owner != -1 || room->game.players[0].cash != 35 ||
+        room->game.phase != rich::Phase::End)
+        return 40;
+    room->game = initial;
     for (int pos : {45, 46, 49, 51})
         room->game.deeds[pos] = {0, 4};
     room->game.players[0].position = 51;

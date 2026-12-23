@@ -8,7 +8,7 @@ DeedTrip is a property trading board game for **2–8 players on Windows**. Buy 
 
 **Co-authors**　[Hhj666-bot](https://github.com/Hhj666-bot) · [HemXu](https://github.com/HemXu)
 
-![An eight-player game of DeedTrip showing the board and player cards](https://raw.githubusercontent.com/Hhj666-bot/DeedTrip/main/docs/board.png)
+![An eight-player game of DeedTrip showing flag backgrounds and ownership strips](./docs/board.png)
 
 ## Quick start
 
@@ -44,13 +44,13 @@ Try eight players on Coastal Loop for frequent encounters, or play 40 rounds on 
 
 ## Play over a LAN
 
-Use the same version on every PC. v2.4.0 synchronizes the loan rate and cannot join earlier rooms.
+Use **v2.5.0** on every PC. This version synchronizes trades and bankruptcy protection and cannot join rooms hosted by earlier versions.
 
 ### Host or join a room
 
 1. **Host** — Open 局域网, enter a nickname (我的昵称), choose a round limit, and click **Create room** (创建房间). The default game port is TCP 3002. You can change it if it's already in use.
 2. **Guests** — Open 局域网, enter a nickname, find the host under **Nearby rooms** (附近的房间), and click **Join** (加入). You can also enter the host's IPv4 address and port manually.
-3. **In the lobby** — Only the host can adjust the loan rate, map and bot count. Guests see changes immediately. Each bot takes one seat. If the room is full, remove a bot to make room for a friend.
+3. **In the lobby** — Only the host can adjust starting cash, the loan rate, map and bot count. Guests see changes immediately. Each bot takes one seat. If the room is full, remove a bot to make room for a friend.
 4. **Start** — The host can click 开始对局 as soon as there are at least two players, including bots. Two humans can play on their own, or the host can play with up to seven bots.
 
 Nicknames can be up to six characters long. Leave yours blank to use a seat name such as 玩家 1. The game adds a number to distinguish duplicate names. Open **Chat** (聊天) at the top to send messages. After the game, the host can start a rematch with 再来一局.
@@ -73,24 +73,35 @@ Nicknames can be up to six characters long. Leave yours blank to use a seat name
 
 ## Rules
 
-Each player starts with **$1,000** and rolls one six-sided die per turn. Collect $200 for passing Start or $300 total for landing on it.
+Before playing, set **starting cash** (初始金额) in $100 steps from $100 to $10,000. The default is $1,000 for every player, including bots. Only the host can adjust this in a LAN game. Roll one six-sided die per turn. Collect $200 for passing Start or $300 total for landing on it.
 
-- **Cities** — Buy an unowned city or upgrade one you own when you land on it, up to level 5. You must keep at least $1 after a purchase or upgrade. Visitors pay rent based on the city's current level.
-- **Country sets** — Own every city of one color to raise rent at every level in that country. A **3-city set adds 20%** and a **4-city set adds 30%**. Owning three of four gives no bonus. The increase rounds to the nearest dollar, with a $1 minimum. Airports and utilities are separate. Click a city to see its set and current rents.
+- **Cities** — Buy an unowned city or upgrade one you own when you land on it, up to level 5. Purchases and upgrades can leave you with $0. Visitors pay rent based on the city's current level.
+- **Country sets** — Own every city in a country to raise rent at every level in that country. A **3-city set adds 20%** and a **4-city set adds 30%**. Owning three of four gives no bonus. The increase rounds to the nearest dollar, with a $1 minimum. Airports and utilities are separate. Click a city to see its set and current rents.
 - **Airports and utilities** — Airport rent is $25 times the number of airports held by that owner. At the waterworks or electric company, pay four times the die roll, or ten times the roll if one player owns both.
 - **Special spaces** — Treasure chests pay cash. Chance can give you money or cost you money. Vacation Island pays $300. If sent to jail, move to Just Visiting and skip your next turn. Landing on Just Visiting normally carries no penalty.
-- **Winning** — Zero cash means bankruptcy. Your properties return to the bank and your loan is cleared. The last player standing wins immediately. After 20 or 40 rounds, the remaining players rank by net worth, with ties allowed. Net worth equals cash plus property prices and upgrade costs minus outstanding principal. Unlimited games continue until one player remains. If interest eliminates everyone in the same round, the game ends in a draw.
+- **Winning** — Bankrupt players return all properties to the bank and their outstanding loans are cleared. The last player standing wins immediately. After 20 or 40 rounds, the remaining players rank by net worth, with ties allowed. Net worth equals cash plus property prices and upgrade costs minus outstanding principal. Unlimited games continue until one player remains. If interest eliminates everyone in the same round, the game ends in a draw.
 
-Click a space to see its deed and rent schedule. A small piece marks the owner, and dots show the upgrade level. Hover over a player card to highlight that player's properties. On the results screen, hover over the chart to inspect net worth by round.
+Click a space to see its deed and rent schedule. The flag background marks the country. A colored strip and a small piece identify the owner. Unowned spaces have no strip. Dots show the upgrade level. Hover over a player card to highlight that player's properties. On the results screen, hover over the chart to inspect net worth by round.
 
 ### Bank loans
 
 Click **Bank** (银行) at the top or press **L**. Choose an amount in **$100 increments** and click **Borrow** (借入) or **Repay** (还款). Each player can owe up to **$1,000**. Borrowing and repaying leave your turn and die roll intact.
 
-- Borrow on your turn, including while deciding whether to buy or upgrade. You can repay early as long as you keep at least $1. In solo and LAN games, you can also repay during another player's turn. On a shared PC, only the current player controls their account.
+- Borrow on your turn, including while deciding whether to buy or upgrade. You can repay early with the cash you have. In solo and LAN games, you can also repay during another player's turn. On a shared PC, only the current player controls their account.
 - Set **贷款利率** before play in any mode, from **0% to 10%** in steps of one percentage point. The default is **3% per round**. Only the LAN host can change it. The rate stays fixed during the game and carries over to a rematch.
 - At the end of each round, including skipped turns and the final round, the bank charges simple interest on the unpaid balance. Borrow $500 and repay $200 before the round ends and you pay $9 at the default rate. Interest payments do not reduce principal.
-- If the charge uses up your cash, you go bankrupt. The bank never automatically borrows to cover a payment. Bots may borrow $100 to complete a country set and repay when they have spare cash.
+
+### Trade with another player
+
+Press **T** or click **交易** at any time. Choose a recipient, enter the cash each side will pay, and select one or more deeds on either side. On a shared PC, first select the human making the offer. The recipient opens the highlighted trade button and can only accept or reject the exact offer. Bots consider available cash, interest, property values, and country bonuses.
+
+Offers do not stop play. A new offer replaces your previous unanswered offer. If either party's cash, debt, or properties change, or a player disconnects, their pending offers expire. Transferred properties keep their upgrades. Country bonuses update immediately.
+
+### Sell to the bank and recover from a deficit
+
+Select a property you own or open **银行 → 地产回收**. The bank pays **70% of the original price plus 70% of all upgrade costs**, regardless of trade history. A $200 property with $100 in upgrades pays $210. The property becomes unowned and loses all upgrades.
+
+**$0 is still in play.** A negative balance after rent, fees, or interest triggers bankruptcy protection. Borrow or sell properties until you have **at least $1**. Reaching $0 during recovery is insufficient. If all available credit and property sales combined cannot restore a positive balance, the player goes bankrupt. The bank covers any shortfall so the owner always receives full rent. Round-end interest is charged once, even when several players need to recover.
 
 ### Controls
 
@@ -99,6 +110,7 @@ Click **Bank** (银行) at the top or press **L**. Choose an amount in **$100 in
 | Space | Roll, or end the turn when there is no purchase decision |
 | B | Buy or upgrade |
 | L | Open the bank |
+| T | Make or review a trade |
 | E | Pass on a purchase and end the turn, or end a regular turn |
 | F11 / Esc | Toggle full screen / Go back |
 | Mouse wheel | Scroll through earlier entries in the full log (全部记录) or chat (聊天) |
@@ -127,6 +139,7 @@ The standard suite shortens the reconnect window. Use `--full-grace` to test the
 | --- | --- |
 | `src/board.cpp` | Routes, cities, prices, and rent schedules |
 | `src/game.*` | Dice, actions, bot strategy, and scoring |
+| `src/trade.cpp`, `src/tradeui.cpp` | Offers, settlement, bot valuation and property sales |
 | `src/session.*` | Host decisions, seats, state synchronization, reconnects, and takeovers |
 | `src/finder.*` | LAN broadcasts and room discovery |
 | `src/art.*`, `src/window.*` | Drawing, animation, and interaction |

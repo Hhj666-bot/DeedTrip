@@ -32,8 +32,12 @@ class Session : public QObject {
     bool online() const { return mode == Host || mode == Guest; }
     bool myTurn() const;
     void local(Mode localMode, int people, int computers, int rounds, MapId map = MapId::Medium,
-               int rate = DefaultRate);
-    bool host(quint16 port, int rounds, MapId map = MapId::Medium, QString name = {}, int rate = DefaultRate);
+               int rate = DefaultRate, int cash = DefaultCash);
+    bool host(quint16 port, int rounds, MapId map = MapId::Medium, QString name = {}, int rate = DefaultRate,
+              int cash = DefaultCash);
+    void setCash(int cash);
+    void propose(Trade t);
+    void answer(int actor, int id, bool accept);
     void setRate(int rate);
     void setBots(int count);
     void setMap(MapId map);
@@ -90,5 +94,7 @@ class Session : public QObject {
     void refresh();
     void addMessage(int id, QString line);
     void advance(int actor, Action action, int amount);
+    int nextTrade = 1;
+    void submit(Trade t);
 };
 } // namespace rich

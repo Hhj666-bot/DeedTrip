@@ -13,8 +13,6 @@ inline const QColor brand("#13766A"), gold("#F2B33D"), goldDeep("#B57D12"), gain
 inline const QColor colors[] = {"#E5533D", "#2F80ED", "#25A566", "#8E5CE6",
                                 "#D18A16", "#149FA8", "#D44D88", "#566382"};
 static_assert(std::size(colors) == rich::MaxSeats);
-inline const QColor groups[] = {"#9A6B4F", "#5DB7E0", "#DD6FA6", "#EF8A3A",
-                                "#E0503D", "#E8B820", "#2E9E66", "#2F5DB5"};
 enum Icon {
     Logo,
     Play,

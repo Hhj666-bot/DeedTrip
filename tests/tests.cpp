@@ -86,8 +86,11 @@ void countrySets() {
     CHECK(g.act(0, Action::End, rng));
     g.players[1].cash = 30;
     land(g, 39);
-    CHECK(g.players[0].cash == 640 && g.players[1].cash == 0);
-    CHECK(!g.citySet(18).complete() && g.rent(18) == 0);
+    CHECK(g.players[0].cash == 850 && g.players[1].cash == -210);
+    CHECK(g.phase == Phase::Rescue && g.act(1, Action::Sell, rng, 18));
+    CHECK(!g.citySet(19).complete() && g.rent(18) == 0);
+    CHECK(g.phase == Phase::Rescue && g.act(1, Action::Borrow, rng));
+    CHECK(g.phase == Phase::End && g.players[1].cash == 86);
 
     Game large(MapId::Large);
     large.players = {{"a", true}, {"b"}};
@@ -137,14 +140,14 @@ void loans() {
     CHECK(g.players[0].cash == 940 && g.assets(0) == 940 && !g.players[0].principal);
 
     g = fresh();
-    g.players[0].cash = 400;
+    g.players[0].cash = 399;
     land(g, 39);
     CHECK(!g.canInvest() && g.result.contains("银行"));
     const int die = g.dice;
     CHECK(g.act(0, Action::Borrow, rng) && g.canInvest() && !g.result.contains("不足"));
     CHECK(g.act(0, Action::Repay, rng) && !g.canInvest());
     CHECK(g.act(0, Action::Borrow, rng) && g.dice == die && g.act(0, Action::Invest, rng));
-    CHECK(g.assets(0) == 400 && g.players[0].cash == 100 && !g.act(0, Action::Repay, rng));
+    CHECK(g.assets(0) == 399 && g.players[0].cash == 99 && !g.act(0, Action::Repay, rng));
     CHECK(g.act(0, Action::Borrow, rng) && g.phase == Phase::End && !g.act(0, Action::Invest, rng));
 
     g = fresh();
@@ -161,20 +164,21 @@ void loans() {
     g.limit = 1;
     g.players.push_back({"c"});
     g.players[0].principal = g.players[1].principal = g.players[2].principal = 500;
-    g.players[0].cash = 50;
+    g.players[0].cash = 1;
+    g.players[0].principal = 1000;
     g.players[1].cash = 80;
     g.players[2].cash = 60;
-    g.deeds[39] = {0, 4};
+    g.deeds[1] = {0, 0};
     g.current = 2;
     g.phase = Phase::End;
     CHECK(g.act(2, Action::End, rng) && g.phase == Phase::Finished);
-    CHECK(g.players[0].cash == 0 && !g.players[0].principal && g.deeds[39].owner == -1);
+    CHECK(g.players[0].out && !g.players[0].principal && g.deeds[1].owner == -1);
     CHECK(g.assets(1) == -470 && g.assets(2) == -490 && g.ranksBefore(1, 0));
     CHECK(g.result == "b 获胜" && !g.act(2, Action::Borrow, rng) && !g.act(1, Action::Repay, rng));
     g = fresh();
     g.interestRate = 10;
     g.players[0].cash = g.players[1].cash = 9;
-    g.players[0].principal = g.players[1].principal = 100;
+    g.players[0].principal = g.players[1].principal = 1000;
     g.current = 1;
     g.phase = Phase::End;
     CHECK(g.act(1, Action::End, rng) && g.phase == Phase::Finished && g.result.contains("平局"));
@@ -198,7 +202,7 @@ void rules() {
     g = fresh();
     g.players[0].cash = 400;
     land(g, 39);
-    CHECK(!g.act(0, Action::Invest, rng));
+    CHECK(g.act(0, Action::Invest, rng) && !g.players[0].out && g.players[0].cash == 0);
     g = fresh();
     land(g, 0);
     CHECK(g.players[0].cash == 1300);
@@ -219,8 +223,9 @@ void rules() {
     g.deeds[39] = {0, 4};
     g.players[0].cash = 30;
     land(g, 15);
-    CHECK(g.phase == Phase::Finished && g.deeds[39].owner == -1 && g.players[1].cash == 1030);
-    CHECK(!g.act(g.current, Action::End, rng));
+    CHECK(g.phase == Phase::Rescue && g.players[1].cash == 1050);
+    CHECK(g.act(0, Action::Sell, rng, 39) && g.deeds[39].owner == -1 && g.players[0].cash == 820);
+    CHECK(g.act(g.current, Action::End, rng) && g.current == 1);
     for (auto map : {MapId::Small, MapId::Medium, MapId::Large}) {
         const auto &b = layout(map);
         CHECK(b.size() == 2 * (b.columns + b.rows - 2));
@@ -245,11 +250,10 @@ void rules() {
         for (int j = 0; j < 2 + i % 7; ++j)
             g.players.push_back({QString::number(j)});
         while (g.phase != Phase::Finished) {
-            CHECK(g.players[g.current].cash > 0 && g.revision < 1600 &&
-                  g.players[g.current].position < g.size());
+            CHECK(!g.players[g.current].out && g.revision < 1600 && g.players[g.current].position < g.size());
             CHECK(g.act(g.current, g.strategy(), rng));
             for (auto d : g.deeds)
-                CHECK(d.owner < 0 || (g.players[d.owner].cash > 0 && d.level <= 5));
+                CHECK(d.owner < 0 || (!g.players[d.owner].out && d.level <= 5));
         }
     }
 }
@@ -261,6 +265,139 @@ template <class F> bool until(F f, int limit = 3000) {
         QThread::msleep(1);
     }
     return f();
+}
+void trading() {
+    auto g = fresh();
+    g.players.push_back({"third"});
+    g.deeds[1] = {0, 3};
+    g.deeds[3] = {0, 1};
+    g.deeds[5] = {1, 0};
+    Trade t{0, 1, {125, {1, 3}}, {50, {5}}, 1};
+    CHECK(!g.propose({0, 0, {20, {}}, {}, 1}));
+    CHECK(!g.propose({0, 1, {-1, {}}, {}, 1}));
+    CHECK(!g.propose({0, 1, {1001, {}}, {}, 1}));
+    CHECK(!g.propose({0, 1, {0, {1, 1}}, {}, 1}));
+    CHECK(!g.propose({0, 1, {0, {5}}, {}, 1}));
+    CHECK(!g.propose({0, 1, {0, {-1}}, {}, 1}));
+    CHECK(g.propose(t) && !g.answer(0, 1, true) && !g.answer(2, 1, true));
+    CHECK(g.answer(1, 1, false) && g.deeds[1].owner == 0 && g.players[0].cash == 1000);
+    CHECK(g.propose(t));
+    CHECK(g.propose({2, 1, {100, {}}, {0, {5}}, 2}));
+    CHECK(g.act(0, Action::Borrow, rng) && g.trades.size() == 1 && !g.answer(1, 1, true));
+    CHECK(g.propose(t) && g.answer(1, 1, true) && !g.answer(1, 2, true));
+    CHECK(g.players[0].cash == 1025 && g.players[1].cash == 1075 && g.deeds[5].owner == 0);
+    CHECK(g.deeds[1].owner == 1 && g.deeds[3].owner == 1 && g.deeds[1].level == 3);
+    CHECK(g.resale(1) == 147 && !g.act(0, Action::Sell, rng, 1));
+    CHECK(g.propose({1, 2, {0, {1}}, {100, {}}, 6}));
+    CHECK(g.act(1, Action::Sell, rng, 1) && g.players[1].cash == 1222 && !g.deeds[1].level);
+    CHECK(!g.answer(2, 6, true) && g.trades.empty());
+    CHECK(!g.act(1, Action::Sell, rng, 1));
+    g = fresh();
+    g.players[1].bot = true;
+    for (int pos : {34, 37, 39})
+        g.deeds[pos] = {1, 0};
+    CHECK(g.propose({0, 1, {400, {}}, {0, {39}}, 4}) && g.deeds[39].owner == 1);
+    CHECK(g.propose({0, 1, {700, {}}, {0, {39}}, 5}) && g.deeds[39].owner == 0);
+    CHECK(!g.citySet(34).complete() && g.trades.empty());
+    g = fresh();
+    CHECK(g.propose({0, 1, {1, {}}, {}, 7}) && g.propose({0, 1, {2, {}}, {}, 8}));
+    CHECK(!g.answer(1, 7, true) && g.answer(1, 8, true) && g.players[1].cash == 1002);
+    g.deeds[1] = {0, 1};
+    g.players[0].position = 1;
+    g.phase = Phase::Decide;
+    CHECK(g.propose({0, 1, {0, {1}}, {}, 9}) && g.answer(1, 9, true) && g.phase == Phase::End);
+}
+void rescue() {
+    auto g = fresh();
+    g.deeds[39] = {1, 0};
+    g.players[0].cash = 50;
+    land(g, 39);
+    CHECK(g.players[0].cash == 0 && !g.players[0].out && g.phase == Phase::End);
+    CHECK(g.act(0, Action::End, rng) && g.current == 1);
+    g = fresh();
+    g.deeds[39] = {1, 1};
+    g.players[0].cash = 100;
+    land(g, 39);
+    CHECK(g.players[0].cash == -100 && g.phase == Phase::Rescue);
+    CHECK(!g.act(0, Action::End, rng) && !g.act(1, Action::Borrow, rng));
+    CHECK(g.act(0, Action::Borrow, rng) && g.players[0].cash == 0 && g.phase == Phase::Rescue);
+    CHECK(g.act(0, Action::Borrow, rng) && g.players[0].cash == 100 && g.phase == Phase::End);
+    g = fresh();
+    g.deeds[39] = {1, 5};
+    g.players[0].cash = 10;
+    land(g, 39);
+    CHECK(g.players[1].cash == 3000 && g.players[0].out && g.phase == Phase::Finished);
+    g = fresh();
+    g.players[0].principal = 1000;
+    g.players[0].cash = 10;
+    g.players[1].principal = 500;
+    g.players[1].cash = 10;
+    g.deeds[5] = {0, 0};
+    g.phase = Phase::End;
+    g.current = 1;
+    CHECK(g.act(1, Action::End, rng) && g.phase == Phase::Rescue && g.current == 0);
+    CHECK(g.act(0, g.strategy(), rng) && g.current == 1 && g.phase == Phase::Rescue);
+    CHECK(g.act(1, Action::Borrow, rng) && g.phase == Phase::Roll && g.round == 2 && g.current == 0);
+    CHECK(g.players[0].cash == 120 && g.players[1].cash == 95);
+    g = fresh();
+    g.limit = 1;
+    g.players[0].cash = 0;
+    g.players[0].principal = 1000;
+    g.players[1].cash = 3;
+    g.players[1].principal = 100;
+    g.phase = Phase::End;
+    g.current = 1;
+    CHECK(g.act(1, Action::End, rng) && g.phase == Phase::Finished && g.players[0].out);
+    CHECK(!g.players[1].out && g.players[1].cash == 0 && g.result == "b 获胜");
+    g = fresh();
+    g.players[0].principal = 1000;
+    g.players[0].cash = 8;
+    g.deeds[39] = {1, 0};
+    g.deeds[1] = {0, 0};
+    land(g, 39);
+    CHECK(g.players[0].out && g.players[1].cash == 1050 && g.phase == Phase::Finished);
+}
+void tradeNetwork() {
+    Session host, guest;
+    CHECK(host.host(0, 20));
+    host.setCash(10000);
+    host.setCash(1050);
+    guest.join("127.0.0.1", host.address.section(' ', -1).toUShort());
+    CHECK(until([&] { return guest.seat == 1; }));
+    guest.setCash(100);
+    CHECK(guest.game.startingCash == 10000);
+    host.setCash(100);
+    host.setMap(MapId::Small);
+    host.start();
+    host.setCash(500);
+    CHECK(until([&] { return guest.playing && guest.game.players[1].cash == 100; }));
+    host.game.deeds[1] = {1, 2};
+    host.say("test");
+    CHECK(until([&] { return guest.game.deeds[1].owner == 1; }));
+    guest.propose({1, 0, {0, {1}}, {60, {}}});
+    CHECK(until([&] { return guest.game.trades.size() == 1; }));
+    auto id = host.game.trades.first().id;
+    host.answer(0, id, true);
+    CHECK(until([&] { return guest.game.trades.empty() && guest.game.deeds[1].owner == 0; }));
+    CHECK(guest.game.players[1].cash == 160 && guest.game.deeds[1].level == 2);
+    host.propose({0, 1, {0, {1}}, {10, {}}});
+    CHECK(until([&] { return guest.game.trades.size() == 1; }));
+    guest.answer(1, guest.game.trades.first().id, true);
+    CHECK(until([&] { return guest.game.deeds[1].owner == 1; }));
+    guest.play(Action::Sell, 1);
+    CHECK(until([&] { return guest.game.players[1].cash == 262; }));
+    host.game.players[1].principal = 500;
+    host.game.players[1].cash = 1;
+    host.game.current = 1;
+    host.game.phase = Phase::End;
+    host.say("settle");
+    CHECK(until([&] { return guest.myTurn(); }));
+    guest.play(Action::End);
+    CHECK(until([&] { return guest.game.phase == Phase::Rescue && guest.game.players[1].cash == -14; }));
+    guest.play(Action::Borrow);
+    CHECK(until([&] { return guest.game.round == 2 && guest.game.players[1].cash == 86; }));
+    host.start();
+    CHECK(until([&] { return guest.game.round == 1 && guest.game.players[1].cash == 100; }));
 }
 void joinErrors() {
     Session guest;
@@ -570,6 +707,9 @@ int main(int argc, char **argv) {
     rules();
     countrySets();
     loans();
+    trading();
+    rescue();
+    tradeNetwork();
     joinErrors();
     bankNetwork();
     sharedSeats();

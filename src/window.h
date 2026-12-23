@@ -26,7 +26,7 @@ class Window : public QWidget {
 
   private:
     enum class Page { Main, SharedSetup, Lan, Lobby, Connecting, Choose, Match };
-    enum class Dialog { None, Rules, Leave, Tile, Error, History, Chat, Bank };
+    enum class Dialog { None, Rules, Leave, Tile, Error, History, Chat, Bank, Trade, Sell, Portfolio };
     using Callback = std::function<void()>;
     struct Hit {
         QRectF r;
@@ -54,6 +54,18 @@ class Window : public QWidget {
     int rate = rich::DefaultRate, addressIndex = 0;
     qint64 copiedUntil = 0;
     void rateControl(QPainter &, double x, double y);
+    int startingCash = rich::DefaultCash;
+    void cashControl(QPainter &, double x, double y);
+    rich::Trade draft;
+    std::array<QLineEdit *, 2> tradeCash;
+    std::array<int, 2> lotPage{};
+    int tradeActor = -1;
+    void openTrade();
+    void prepareTrade(int actor, int target);
+    void tradePanel(QPainter &);
+    void salePanel(QPainter &);
+    void portfolio(QPainter &);
+    int saleVersion = -1, saleOwner = -1;
     rich::Game previous;
     QLineEdit *ip, *port, *input, *nick;
     QPixmap atlas, backdrop;

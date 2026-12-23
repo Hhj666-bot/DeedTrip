@@ -20,13 +20,13 @@ int Game::assets(int seat) const {
     int value = players[seat].cash - players[seat].principal;
     for (int i = 0; i < size(); ++i)
         if (deeds[i].owner == seat)
-            value += map()[i].price + map()[i].build * deeds[i].level;
+            value += cost(i);
     return value;
 }
 
 bool Game::ranksBefore(int a, int b) const {
-    if ((players[a].cash > 0) != (players[b].cash > 0))
-        return players[a].cash > 0;
+    if (players[a].out != players[b].out)
+        return !players[a].out;
     return assets(a) > assets(b);
 }
 
@@ -73,20 +73,23 @@ int Game::offer() const {
 }
 
 bool Game::canInvest() const {
-    return phase == Phase::Decide && offer() > 0 && players[current].cash > offer();
+    return phase == Phase::Decide && offer() > 0 && players[current].cash >= offer();
 }
 
 bool Game::canBank(int seat, Action action, int amount) const {
     if (phase == Phase::Finished || seat < 0 || seat >= int(players.size()) || amount <= 0 ||
-        amount > LoanLimit || amount % LoanStep != 0 || !players[seat].cash)
+        amount > LoanLimit || amount % LoanStep != 0 || players[seat].out ||
+        (phase == Phase::Rescue && (action != Action::Borrow || seat != current)))
         return false;
     const auto &p = players[seat];
     if (action == Action::Borrow)
         return seat == current && p.principal + amount <= LoanLimit;
-    return action == Action::Repay && amount <= p.principal && p.cash > amount;
+    return action == Action::Repay && amount <= p.principal && p.cash >= amount;
 }
 
 Action Game::strategy() const {
+    if (phase == Phase::Rescue)
+        return canBank(current, Action::Borrow, LoanStep) ? Action::Borrow : Action::AutoSell;
     if (phase == Phase::Roll)
         return Action::Roll;
     const auto &p = players[current];
@@ -107,6 +110,49 @@ Action Game::strategy() const {
 }
 
 bool Game::act(int seat, Action action, std::mt19937 &random, int amount) {
+    const bool rescuing = phase == Phase::Rescue;
+    if (rescuing && (seat != current ||
+                     (action != Action::Sell && action != Action::Borrow && action != Action::AutoSell)))
+        return false;
+    const auto before = players;
+    if (!actImpl(seat, action, random, amount))
+        return false;
+    if (rescuing && players[seat].cash > 0)
+        resume();
+    if (phase == Phase::Finished)
+        trades.clear();
+    // Purchases, upgrades, lending, sales, rent and round settlement all change cash.
+    for (int i = 0; i < int(players.size()); ++i)
+        if (players[i].cash != before[i].cash || players[i].out != before[i].out ||
+            players[i].principal != before[i].principal)
+            updateAssets(i);
+    return true;
+}
+
+bool Game::actImpl(int seat, Action action, std::mt19937 &random, int amount) {
+    if (action == Action::AutoSell && phase == Phase::Rescue) {
+        amount = -1;
+        for (int pos = 0; pos < size(); ++pos)
+            if (deeds[pos].owner == seat && (amount < 0 || resale(pos) < resale(amount)))
+                amount = pos;
+        action = Action::Sell;
+    }
+    if (action == Action::Sell) {
+        const int pos = amount;
+        if (phase == Phase::Finished || seat < 0 || seat >= int(players.size()) || players[seat].out ||
+            pos < 0 || pos >= size() || deeds[pos].owner != seat || !map()[pos].price)
+            return false;
+        const int payout = resale(pos);
+        players[seat].cash += payout;
+        deeds[pos] = {};
+        if (phase == Phase::Decide && seat == current && players[seat].position == pos) {
+            phase = Phase::End;
+            result = "地产已由银行回收";
+        }
+        record(players[seat].name + "  银行回收" + map()[pos].label() + "  +$" + QString::number(payout));
+        ++revision;
+        return true;
+    }
     if (action == Action::Borrow || action == Action::Repay) {
         if (!canBank(seat, action, amount))
             return false;
@@ -118,8 +164,6 @@ bool Game::act(int seat, Action action, std::mt19937 &random, int amount) {
                    .arg(p.name, change > 0 ? "借入" : "还款")
                    .arg(amount)
                    .arg(p.principal));
-        if (seat == current && phase == Phase::Decide)
-            describeOffer();
         ++revision;
         return true;
     }
@@ -222,7 +266,7 @@ void Game::land(int roll, int event) {
     default:
         if (d.owner >= 0 && d.owner != current) {
             auto &owner = players[d.owner];
-            change = -std::min(p.cash, rent(pos));
+            change = -rent(pos);
             owner.cash -= change;
             result = "支付租金给 " + owner.name;
         } else if (offer() > 0) {
@@ -236,8 +280,7 @@ void Game::land(int roll, int event) {
     if (change)
         result += QString("  %1$%2").arg(change > 0 ? "+" : "−").arg(std::abs(change));
     record(p.name + "  " + result);
-    if (p.cash <= 0) {
-        bankrupt(current);
+    if (p.cash < 0 && !protect(current)) {
         next();
     }
 }
@@ -249,8 +292,8 @@ void Game::describeOffer() {
     const auto &d = deeds[pos];
     const auto set = citySet(pos);
     if (!canInvest())
-        result = p.cash + LoanLimit - p.principal > offer() ? "现金不足，可在银行借款后购买或升级"
-                                                            : "现金不足，需至少保留 $1";
+        result = p.cash + LoanLimit - p.principal >= offer() ? "现金不足，可在银行借款后购买或升级"
+                                                             : "现金不足，可卖出地产筹款";
     else if (d.owner < 0)
         result =
             set.held + 1 == set.total
@@ -264,11 +307,41 @@ void Game::describeOffer() {
 void Game::bankrupt(int seat) {
     auto &p = players[seat];
     p.cash = p.principal = 0;
+    p.out = true;
     p.skip = false;
     for (auto &deed : deeds)
         if (deed.owner == seat)
             deed = {};
     record(p.name + "  已破产，地产已归还");
+}
+
+bool Game::protect(int seat) {
+    auto &p = players[seat];
+    int possible = p.cash + LoanLimit - p.principal;
+    for (int i = 0; i < size(); ++i)
+        if (deeds[i].owner == seat)
+            possible += resale(i);
+    if (possible <= 0) {
+        record(p.name + "  借款及回收全部地产仍不足以恢复正余额");
+        bankrupt(seat);
+        return false;
+    }
+    current = seat;
+    phase = Phase::Rescue;
+    if (settling)
+        result = "本轮利息已扣除";
+    record(p.name + "  进入破产保护，请借款或卖出地产");
+    return true;
+}
+
+void Game::resume() {
+    record(players[current].name + "  已恢复正余额");
+    if (!settling) {
+        phase = Phase::End;
+        result = "已解除破产保护";
+        return;
+    }
+    next(true);
 }
 
 void Game::chargeInterest() {
@@ -278,31 +351,38 @@ void Game::chargeInterest() {
         auto &p = players[i];
         if (!p.principal)
             continue;
-        const int paid = std::min(p.cash, interest(p.principal));
+        const int paid = interest(p.principal);
         p.cash -= paid;
         record(QString("%1  第 %2 轮银行利息  −$%3").arg(p.name).arg(round).arg(paid));
-        if (!p.cash)
-            bankrupt(i);
     }
 }
 
-void Game::next() {
+void Game::next(bool interestPaid) {
     auto gameOver = [this] {
-        return std::count_if(players.begin(), players.end(), [](const auto &p) { return p.cash > 0; }) <= 1;
+        return std::count_if(players.begin(), players.end(), [](const auto &p) { return !p.out; }) <= 1;
     };
-    if (gameOver())
+    if (!interestPaid && gameOver())
         return finish();
+    if (interestPaid)
+        current = int(players.size()) - 1;
     // Consume each skipped seat once, even if everyone in a round was detained.
     for (;;) {
         current = (current + 1) % int(players.size());
         if (current == 0) {
-            chargeInterest();
+            if (!interestPaid)
+                chargeInterest();
+            interestPaid = false;
+            settling = true;
+            for (int i = 0; i < int(players.size()); ++i)
+                if (players[i].cash < 0 && protect(i))
+                    return;
+            settling = false;
             if (gameOver() || (limit && round == limit))
                 return finish();
             ++round;
         }
         auto &p = players[current];
-        if (!p.cash)
+        if (p.out)
             continue;
         if (!p.skip)
             break;
@@ -319,7 +399,7 @@ void Game::finish() {
     int best = -1;
     QStringList winners;
     for (int i = 0; i < int(players.size()); ++i) {
-        if (!players[i].cash)
+        if (players[i].out)
             continue;
         if (best < 0 || ranksBefore(i, best)) {
             winners.clear();
