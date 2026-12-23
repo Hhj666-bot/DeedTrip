@@ -8,7 +8,7 @@
 
 namespace rich {
 // Hosts announce their room on this UDP port; joining players listen for it.
-constexpr int Protocol = 2;
+constexpr int Protocol = 3;
 constexpr quint16 DiscoveryPort = 3003;
 
 struct Room {

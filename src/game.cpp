@@ -24,6 +24,28 @@ int Game::assets(int seat) const {
     return value;
 }
 
+int CitySet::rent(int base) const {
+    // Round to whole dollars and keep the bonus visible on $2 cities.
+    return complete() ? base + std::max(1, (base * bonusPercent() + 50) / 100) : base;
+}
+
+CitySet Game::citySet(int pos) const {
+    CitySet set;
+    const auto &board = map();
+    if (board[pos].kind != Kind::City)
+        return set;
+    // On an unowned city, show the current buyer's progress before purchase.
+    const int seat = deeds[pos].owner < 0 ? current : deeds[pos].owner;
+    for (int i = 0; i < size(); ++i) {
+        if (board[i].kind != Kind::City || board[i].group != board[pos].group)
+            continue;
+        ++set.total;
+        if (deeds[i].owner == seat)
+            ++set.held;
+    }
+    return set;
+}
+
 int Game::rent(int pos) const {
     const auto &d = deeds[pos];
     if (d.owner < 0)
@@ -33,7 +55,7 @@ int Game::rent(int pos) const {
         return count(d.owner, t.kind) * 25;
     if (t.kind == Kind::Utility)
         return dice * (count(d.owner, t.kind) == 2 ? 10 : 4);
-    return t.rates[d.level];
+    return citySet(pos).rent(t.rates[d.level]);
 }
 
 int Game::offer() const {
@@ -81,7 +103,15 @@ bool Game::act(int seat, Action action, std::mt19937 &random) {
             d.owner = current;
         else
             ++d.level;
-        result = QString("%1%2  ·  −$%3").arg(buy ? "购入" : "升级", map()[p.position].label()).arg(cost);
+        const auto &tile = map()[p.position];
+        result = QString("%1%2  ·  −$%3").arg(buy ? "购入" : "升级", tile.label()).arg(cost);
+        if (buy) {
+            const auto set = citySet(p.position);
+            if (set.complete())
+                result += QString("  ·  集齐%1，租金 +%2%")
+                              .arg(map().countries[tile.group])
+                              .arg(set.bonusPercent());
+        }
         record(p.name + "  " + result);
         phase = Phase::End;
         break;
@@ -156,10 +186,18 @@ void Game::land(int roll, int event) {
             phase = Phase::Decide;
             if (!canInvest())
                 result = "现金不足，需至少保留 $1";
-            else if (d.owner < 0)
-                result = "可购入此处地产";
-            else
-                result = QString("租金 $%1  →  $%2").arg(rent(pos)).arg(t.rates[d.level + 1]);
+            else if (d.owner < 0) {
+                const auto set = citySet(pos);
+                result = set.held + 1 == set.total ? QString("购入即可集齐%1，租金 +%2%")
+                                                         .arg(map().countries[t.group])
+                                                         .arg(set.bonusPercent())
+                                                   : "可购入此处地产";
+            } else {
+                const auto set = citySet(pos);
+                result = QString("租金 $%1  →  $%2")
+                             .arg(set.rent(t.rates[d.level]))
+                             .arg(set.rent(t.rates[d.level + 1]));
+            }
             return;
         } else
             result = "自己的地产，无需付租";

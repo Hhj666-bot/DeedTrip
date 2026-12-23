@@ -36,15 +36,15 @@ Pick a map and round limit, then click **Start game** (开始对局). Take turns
 
 | Map | Spaces | Suggested players | Route |
 | --- | ---: | --- | --- |
-| Small · Coastal Loop (沿海小环线) | 32 | 2–3 | Visit Dalian, Qingdao, Sanya, and Shenzhen. Short laps bring you back to the same properties more often. |
-| Medium · Classic Tour (经典环游) | 40 | 4–5 | The original cities, four airports, and classic rent schedule make this a good first game. |
-| Large · World Tour (环球大航线) | 52 | 6–8 | Travel through Lima, Cairo, Tokyo, and Sydney, with five airports and more properties to buy. |
+| Small · Coastal Loop (沿海小环线) | 32 | 2–3 | 17 cities in 5 countries. Short laps take you from Dalian to Sydney via Busan, Kobe, and Da Nang. |
+| Medium · Classic Tour (经典环游) | 40 | 4–5 | 22 cities in 7 countries. Six three-city sets and one four-city set make this a good first game. |
+| Large · World Tour (环球大航线) | 52 | 6–8 | 31 cities in 8 countries. Egypt has three cities, and the other seven countries have four each. |
 
 Try eight players on Coastal Loop for frequent encounters, or play 40 rounds on World Tour for more chances to upgrade.
 
 ## Play over a LAN
 
-Everyone should use the same version. Releases from before the game was renamed use an incompatible network protocol.
+Everyone should use the same version. The maps and rent rules changed in v2.2.0, so v2.1.0 and earlier clients cannot join these rooms.
 
 ### Host or join a room
 
@@ -76,6 +76,7 @@ Nicknames can be up to six characters long. Leave yours blank to use a seat name
 Each player starts with **$1,000** and rolls one six-sided die per turn. Collect $200 for passing Start or $300 total for landing on it.
 
 - **Cities** — Buy an unowned city or upgrade one you own when you land on it, up to level 5. You must keep at least $1 after a purchase or upgrade. Visitors pay rent based on the city's current level.
+- **Country sets** — Own every city of one color to raise rent at every level in that country. A **3-city set adds 20%** and a **4-city set adds 30%**. Owning three of four gives no bonus. The increase rounds to the nearest dollar, with a $1 minimum. Airports and utilities are separate. Click a city to see its set and current rents.
 - **Airports and utilities** — Airport rent is $25 times the number of airports held by that owner. At the waterworks or electric company, pay four times the die roll, or ten times the roll if one player owns both.
 - **Special spaces** — Treasure chests pay cash. Chance can give you money or cost you money. Vacation Island pays $300. If sent to jail, move to Just Visiting and skip your next turn. Landing on Just Visiting normally carries no penalty.
 - **Winning** — When your cash reaches zero, you go bankrupt and return your properties to the bank. The last player standing wins immediately. After 20 or 40 rounds, the highest net worth wins, with ties allowed. Net worth includes cash, property purchase prices, and upgrade costs. Unlimited games continue until one player remains.

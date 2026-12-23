@@ -26,6 +26,7 @@ struct Board {
     QString name;
     QString recommended;
     int columns, rows;
+    QStringList countries; // Indexed by a city's color group on this map.
     std::vector<Tile> tiles;
     int size() const { return int(tiles.size()); }
     int jail() const { return columns - 1; }
@@ -43,6 +44,12 @@ struct Deed {
     int owner = -1;
     int level = 0;
 };
+struct CitySet {
+    int held = 0, total = 0;
+    int bonusPercent() const { return total == 4 ? 30 : total == 3 ? 20 : 0; }
+    bool complete() const { return held == total && bonusPercent() > 0; }
+    int rent(int base) const;
+};
 enum class Phase { Roll, Decide, End, Finished };
 enum class Action { Roll, Invest, End };
 struct Game {
@@ -57,6 +64,7 @@ struct Game {
     QString result;
     int count(int seat, Kind kind) const;
     int assets(int seat) const;
+    CitySet citySet(int pos) const;
     int rent(int pos) const;
     int offer() const;
     bool canInvest() const;

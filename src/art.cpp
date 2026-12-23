@@ -348,11 +348,16 @@ QColor tileColor(const rich::Tile &t) {
     return ink;
 }
 
-QString kindName(const rich::Tile &t) {
+QString deedSubtitle(const rich::Game &game, int pos, const rich::CitySet &set) {
     using enum rich::Kind;
+    const auto &t = game.map()[pos];
     switch (t.kind) {
-    case City:
-        return QString("城市地产  ·  第 %1 组").arg(t.group + 1);
+    case City: {
+        const auto &country = game.map().countries[t.group];
+        if (set.complete())
+            return QString("%1  ·  租金 +%2%").arg(country).arg(set.bonusPercent());
+        return QString("%1  ·  %2/%3 城").arg(country).arg(set.held).arg(set.total);
+    }
     case Airport:
         return "机场";
     case Utility:

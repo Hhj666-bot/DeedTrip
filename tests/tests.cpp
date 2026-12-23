@@ -2,7 +2,9 @@
 #include "finder.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QSet>
 #include <QThread>
+#include <algorithm>
 #include <iostream>
 #include <cstdlib>
 using namespace rich;
@@ -25,6 +27,79 @@ void land(Game &g, int tile) {
     int dice = std::uniform_int_distribution<int>(1, 6)(copy);
     g.players[g.current].position = (tile + g.size() - dice) % g.size();
     CHECK(g.act(g.current, Action::Roll, rng));
+}
+void countrySets() {
+    for (auto id : {MapId::Small, MapId::Medium, MapId::Large}) {
+        Game g(id);
+        g.players = {{"a"}, {"b", true}};
+        const auto &board = g.map();
+        CHECK(board.countries.size() == (id == MapId::Small ? 5 : id == MapId::Medium ? 7 : 8));
+        QSet<QString> cities, countries;
+        for (int group = 0; group < board.countries.size(); ++group) {
+            CHECK(!board.countries[group].isEmpty() && !countries.contains(board.countries[group]));
+            countries.insert(board.countries[group]);
+            std::vector<int> members;
+            for (int i = 0; i < g.size(); ++i) {
+                const auto &tile = board[i];
+                if (tile.kind != Kind::City || tile.group != group)
+                    continue;
+                CHECK(!cities.contains(tile.name));
+                cities.insert(tile.name);
+                members.push_back(i);
+                g.deeds[i].owner = 1;
+            }
+            CHECK(members.size() == 3 || members.size() == 4);
+            const int percent = members.size() == 3 ? 20 : 30;
+            for (int pos : members) {
+                CHECK(g.citySet(pos).complete() && g.citySet(pos).bonusPercent() == percent);
+                for (int level = 0; level <= 5; ++level) {
+                    g.deeds[pos].level = level;
+                    int base = board[pos].rates[level];
+                    CHECK(g.rent(pos) == std::max(base + 1, qRound(base * (100 + percent) / 100.0)));
+                }
+            }
+            g.deeds[members.back()] = {0, 0};
+            for (int pos : members)
+                CHECK(!g.citySet(pos).complete() && g.rent(pos) == board[pos].rates[g.deeds[pos].level]);
+        }
+        CHECK(cities.size() == (id == MapId::Small ? 17 : id == MapId::Medium ? 22 : 31));
+    }
+
+    auto g = fresh();
+    g.deeds[34] = {0, 0};
+    g.deeds[37] = {0, 1};
+    g.deeds[35] = {0, 0};
+    CHECK(g.rent(37) == 175 && g.rent(39) == 0);
+    land(g, 39);
+    CHECK(g.result.contains("集齐美国") && g.result.contains("20%"));
+    CHECK(g.act(0, Action::Invest, rng) && g.log.last().contains("20%"));
+    CHECK(g.rent(34) == 34 && g.rent(37) == 210 && g.rent(39) == 60 && g.rent(35) == 25);
+    CHECK(g.act(0, Action::End, rng));
+    land(g, 37);
+    CHECK(g.players[1].cash == 790 && g.players[0].cash == 810);
+    CHECK(g.act(1, Action::End, rng));
+    land(g, 39);
+    CHECK(g.result == "租金 $60  →  $240");
+    CHECK(g.act(0, Action::Invest, rng) && g.rent(39) == 240 && !g.log.last().contains("集齐"));
+    g.deeds[18] = g.deeds[19] = g.deeds[21] = g.deeds[23] = {1, 1};
+    CHECK(g.rent(18) == 91 && g.rent(39) == 240);
+    CHECK(g.act(0, Action::End, rng));
+    g.players[1].cash = 30;
+    land(g, 39);
+    CHECK(g.players[0].cash == 640 && g.players[1].cash == 0);
+    CHECK(!g.citySet(18).complete() && g.rent(18) == 0);
+
+    Game large(MapId::Large);
+    large.players = {{"a", true}, {"b"}};
+    for (int pos : {45, 46, 49})
+        large.deeds[pos] = {0, 0};
+    CHECK(large.rent(46) == 35);
+    land(large, 51);
+    CHECK(large.result.contains("30%") && large.strategy() == Action::Invest);
+    CHECK(large.act(0, large.strategy(), rng) && large.rent(46) == 46);
+    CHECK(large.act(0, Action::End, rng));
+    land(large, 46);
+    CHECK(large.players[1].cash == 954 && large.players[0].cash == 646);
 }
 void rules() {
     auto g = fresh();
@@ -84,7 +159,7 @@ void rules() {
         for (int i = 0; i < b.size(); ++i) {
             auto &tile = b[i];
             if (tile.kind == Kind::City)
-                CHECK(tile.group >= 0 && tile.group < 8 && tile.rates[5] > 0);
+                CHECK(tile.group >= 0 && tile.group < b.countries.size() && tile.rates[5] > 0);
         }
     }
     for (int i = 0; i < 630; ++i) {
@@ -253,7 +328,8 @@ void takeover() {
     host.setBots(1);
     host.start();
     host.game.players[1].cash = 739;
-    host.game.deeds[44] = {1, 2};
+    for (int pos : {45, 46, 49, 51})
+        host.game.deeds[pos] = {1, 2};
     host.play(Action::Roll);
     host.play(Action::End);
     CHECK(until([&] { return original.myTurn(); }));
@@ -266,6 +342,7 @@ void takeover() {
     original.join("127.0.0.1", port);
     CHECK(until([&] { return original.myTurn() && !host.reserved(1); }));
     CHECK(original.game.players[1].cash == 739 && fresh.choosing && original.game.players[1].name == "小明");
+    CHECK(original.game.rent(51) == 780);
     original.reset();
     CHECK(until([&] { return fresh.reserved(1); }));
     CHECK(until([&] { return fresh.available() == 2; }));
@@ -277,11 +354,12 @@ void takeover() {
     auto &won = fresh.seat == 1 ? fresh : rival;
     auto &lost = fresh.seat == 1 ? rival : fresh;
     CHECK(won.game.players[1].name == (&won == &fresh ? "阿星" : "小月"));
-    CHECK(won.myTurn() && won.game.deeds[44].level == 2 && won.game.players[1].cash == 739);
+    CHECK(won.myTurn() && won.game.deeds[45].level == 2 && won.game.players[1].cash == 739);
     CHECK(lost.choosing && !lost.myTurn());
     lost.take(2);
     CHECK(until([&] { return lost.seat == 2 && host.bots() == 0 && !host.available(); }));
-    CHECK(won.game.map().id == MapId::Large && won.game.deeds[44].owner == 1);
+    CHECK(won.game.map().id == MapId::Large && won.game.deeds[45].owner == 1);
+    CHECK(won.game.rent(51) == 780 && lost.game.rent(51) == host.game.rent(51));
     won.play(Action::Roll);
     CHECK(until([&] { return won.game.phase != Phase::Roll; }));
     won.play(Action::End);
@@ -351,6 +429,7 @@ int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     automaticRecovery(app.arguments().contains("--full-grace"));
     rules();
+    countrySets();
     sharedSeats();
     network();
     extendedNetwork();

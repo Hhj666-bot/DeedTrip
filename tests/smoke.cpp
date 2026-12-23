@@ -98,6 +98,17 @@ int main(int argc, char **argv) {
     if (room->game.players.size() != 8 || room->game.size() != 52)
         return 15;
     save("eight");
+    const auto initial = room->game;
+    for (int pos : {45, 46, 49, 51})
+        room->game.deeds[pos] = {0, 4};
+    room->game.players[0].position = 51;
+    room->game.phase = rich::Phase::Decide;
+    room->game.dice = 4;
+    save("country-bonus");
+    click(1260, 700); // New York, immediately before Start
+    save("country-deed");
+    QTest::keyClick(&w, Qt::Key_Escape);
+    room->game = initial;
     while (room->game.phase != rich::Phase::Finished)
         room->play(room->game.strategy());
     QTest::qWait(250);

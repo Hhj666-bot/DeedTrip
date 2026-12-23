@@ -3,88 +3,79 @@
 namespace rich {
 using enum Kind;
 namespace {
-const std::array<Tile, 40> classic{{{"起点", Start},
-                                    {"萨尔瓦多", City, 60, 0, 50, {2, 10, 30, 90, 160, 250}},
-                                    {"宝箱", Treasure},
-                                    {"里约", City, 60, 0, 50, {4, 20, 60, 180, 320, 450}},
-                                    {"所得税", Tax},
-                                    {"本古里安", Airport, 200},
-                                    {"特拉维夫", City, 100, 1, 50, {6, 30, 90, 270, 400, 550}},
-                                    {"机遇", Chance},
-                                    {"海法", City, 100, 1, 50, {6, 30, 90, 270, 400, 550}},
-                                    {"耶路撒冷", City, 120, 1, 50, {8, 40, 100, 300, 450, 600}},
-                                    {"自来水厂", Utility, 150},
-                                    {"威尼斯", City, 140, 2, 100, {10, 50, 150, 450, 625, 750}},
-                                    {"探监", Visit},
-                                    {"米兰", City, 140, 2, 100, {10, 50, 150, 450, 625, 750}},
-                                    {"罗马", City, 160, 2, 100, {12, 60, 180, 500, 700, 900}},
-                                    {"慕尼黑", Airport, 200},
-                                    {"法兰克福", City, 180, 3, 100, {14, 70, 200, 550, 750, 950}},
-                                    {"宝箱", Treasure},
-                                    {"汉堡", City, 180, 3, 100, {14, 70, 200, 550, 750, 950}},
-                                    {"柏林", City, 200, 3, 100, {16, 80, 220, 600, 800, 1000}},
-                                    {"度假岛", Holiday},
-                                    {"深圳", City, 220, 4, 150, {18, 90, 250, 700, 875, 1050}},
-                                    {"机遇", Chance},
-                                    {"北京", City, 220, 4, 150, {18, 90, 250, 700, 875, 1050}},
-                                    {"上海", City, 240, 4, 150, {20, 100, 300, 750, 925, 1100}},
-                                    {"戴高乐", Airport, 200},
-                                    {"里昂", City, 260, 5, 150, {22, 110, 330, 800, 975, 1150}},
-                                    {"图卢兹", City, 260, 5, 150, {22, 110, 330, 800, 975, 1150}},
-                                    {"电力公司", Utility, 150},
-                                    {"巴黎", City, 280, 5, 150, {24, 120, 360, 850, 1025, 1200}},
-                                    {"利物浦", City, 300, 6, 200, {26, 130, 390, 900, 1100, 1275}},
-                                    {"曼彻斯特", City, 300, 6, 200, {26, 130, 390, 900, 1100, 1275}},
-                                    {"入狱", Detain},
-                                    {"宝箱", Treasure},
-                                    {"伦敦", City, 320, 6, 200, {28, 150, 450, 1000, 1200, 1400}},
-                                    {"肯尼迪", Airport, 200},
-                                    {"机遇", Chance},
-                                    {"旧金山", City, 350, 7, 200, {35, 175, 500, 1100, 1300, 1500}},
-                                    {"奢侈税", Luxury},
-                                    {"纽约", City, 400, 7, 200, {50, 200, 600, 1400, 1700, 2000}}}};
+// City prices and upgrade costs are independent of the country sets on each map.
+struct Tariff {
+    int price, build;
+    std::array<int, 6> rates;
+};
+constexpr Tariff p60{60, 50, {2, 10, 30, 90, 160, 250}};
+constexpr Tariff p60b{60, 50, {4, 20, 60, 180, 320, 450}};
+constexpr Tariff p100{100, 50, {6, 30, 90, 270, 400, 550}};
+constexpr Tariff p120{120, 50, {8, 40, 100, 300, 450, 600}};
+constexpr Tariff p140{140, 100, {10, 50, 150, 450, 625, 750}};
+constexpr Tariff p160{160, 100, {12, 60, 180, 500, 700, 900}};
+constexpr Tariff p180{180, 100, {14, 70, 200, 550, 750, 950}};
+constexpr Tariff p200{200, 100, {16, 80, 220, 600, 800, 1000}};
+constexpr Tariff p220{220, 150, {18, 90, 250, 700, 875, 1050}};
+constexpr Tariff p240{240, 150, {20, 100, 300, 750, 925, 1100}};
+constexpr Tariff p260{260, 150, {22, 110, 330, 800, 975, 1150}};
+constexpr Tariff p280{280, 150, {24, 120, 360, 850, 1025, 1200}};
+constexpr Tariff p300{300, 200, {26, 130, 390, 900, 1100, 1275}};
+constexpr Tariff p320{320, 200, {28, 150, 450, 1000, 1200, 1400}};
+constexpr Tariff p350{350, 200, {35, 175, 500, 1100, 1300, 1500}};
+constexpr Tariff p400{400, 200, {50, 200, 600, 1400, 1700, 2000}};
 
-// Reuse the original rent ladders. All three routes start at the lower right.
-Tile city(QString name, int tier) {
-    Tile t = classic.at(tier);
-    Q_ASSERT(t.kind == City);
-    t.name = std::move(name);
-    return t;
+Tile city(QString name, int group, const Tariff &tariff) {
+    return {std::move(name), City, tariff.price, group, tariff.build, tariff.rates};
 }
 Tile airport(QString name) {
     return {std::move(name), Airport, 200};
 }
 
-const Board coast{MapId::Small,
-                  "沿海小环线",
-                  "2–3 人",
-                  10,
-                  8,
-                  {classic[0],       city("大连", 1),  classic[2],       city("烟台", 3),  classic[4],
-                   city("青岛", 6),  airport("胶东"),  city("威海", 9),  classic[7],       classic[12],
-                   city("南通", 11), classic[10],      city("宁波", 13), city("舟山", 14), classic[17],
-                   city("温州", 19), classic[20],      city("福州", 21), classic[22],      city("泉州", 23),
-                   city("厦门", 24), airport("高崎"),  city("汕头", 26), classic[28],      city("珠海", 29),
-                   classic[32],      city("北海", 30), classic[33],      city("海口", 34), city("三亚", 37),
-                   classic[38],      city("深圳", 39)}};
-const Board world{MapId::Medium, "经典环游", "4–5 人", 13, 9, {classic.begin(), classic.end()}};
+const Tile start{"起点", Start}, chest{"宝箱", Treasure}, tax{"所得税", Tax}, chance{"机遇", Chance},
+    visit{"探监", Visit}, holiday{"度假岛", Holiday}, jail{"入狱", Detain}, luxury{"奢侈税", Luxury},
+    water{"自来水厂", Utility, 150}, power{"电力公司", Utility, 150};
+
+// Routes start at the lower right. The group index selects both country and color.
+// clang-format off
+const Board coast{
+    MapId::Small, "沿海小环线", "2–3 人", 10, 8,
+    {"中国", "韩国", "日本", "越南", "澳大利亚"},
+    {start, city("大连", 0, p60), chest, city("青岛", 0, p60b), tax,
+     city("厦门", 0, p100), airport("胶东"), city("深圳", 0, p120), chance, visit,
+     city("釜山", 1, p140), water, city("蔚山", 1, p140), city("仁川", 1, p160), chest,
+     city("福冈", 2, p200), holiday, city("神户", 2, p220), chance, city("横滨", 2, p220),
+     city("海防", 3, p240), airport("金兰"), city("岘港", 3, p260), power, city("芽庄", 3, p280),
+     jail, city("珀斯", 4, p300), chest, city("阿德莱德", 4, p320), city("墨尔本", 4, p350),
+     luxury, city("悉尼", 4, p400)}};
+
+const Board world{
+    MapId::Medium, "经典环游", "4–5 人", 13, 9,
+    {"巴西", "意大利", "德国", "中国", "法国", "英国", "美国"},
+    {start, city("萨尔瓦多", 0, p60), chest, city("里约", 0, p60b), tax, airport("瓜鲁柳斯"),
+     city("圣保罗", 0, p100), chance, city("威尼斯", 1, p100), city("米兰", 1, p120), water,
+     city("罗马", 1, p140), visit, city("法兰克福", 2, p140), city("汉堡", 2, p160), airport("慕尼黑"),
+     city("柏林", 2, p180), chest, city("深圳", 3, p180), city("广州", 3, p200), holiday,
+     city("北京", 3, p220), chance, city("上海", 3, p220), city("里昂", 4, p240), airport("戴高乐"),
+     city("图卢兹", 4, p260), city("巴黎", 4, p260), power, city("利物浦", 5, p280),
+     city("曼彻斯特", 5, p300), city("伦敦", 5, p300), jail, chest, city("芝加哥", 6, p320),
+     airport("肯尼迪"), chance, city("旧金山", 6, p350), luxury, city("纽约", 6, p400)}};
+
 const Board grand{
-    MapId::Large,
-    "环球大航线",
-    "6–8 人",
-    17,
-    11,
-    {classic[0],         city("利马", 1),    classic[2],          classic[1],         classic[3],
-     classic[4],         city("圣保罗", 6),  airport("瓜鲁柳斯"), city("开普敦", 8),  classic[7],
-     city("开罗", 9),    classic[6],         classic[10],         classic[11],        classic[13],
-     classic[14],        classic[12],        city("维也纳", 16),  classic[17],        classic[16],
-     classic[15],        classic[18],        classic[19],         city("布拉格", 19), classic[22],
-     city("华沙", 21),   classic[20],        classic[21],         city("广州", 21),   airport("白云"),
-     classic[23],        classic[24],        classic[33],         city("首尔", 26),   city("大阪", 27),
-     classic[28],        city("东京", 29),   airport("成田"),     city("悉尼", 30),   classic[36],
-     city("墨尔本", 31), city("奥克兰", 34), classic[32],         city("温哥华", 30), classic[2],
-     city("西雅图", 31), classic[37],        airport("洛杉矶"),   classic[7],         city("芝加哥", 37),
-     classic[38],        classic[39]}};
+    MapId::Large, "环球大航线", "6–8 人", 17, 11,
+    {"巴西", "埃及", "意大利", "德国", "中国", "日本", "澳大利亚", "美国"},
+    {start, city("巴西利亚", 0, p60), chest, city("萨尔瓦多", 0, p60), city("里约", 0, p60b),
+     tax, city("圣保罗", 0, p100), airport("瓜鲁柳斯"), city("亚历山大", 1, p100), chance,
+     city("开罗", 1, p120), city("卢克索", 1, p100), water, city("威尼斯", 2, p140),
+     city("米兰", 2, p140), city("罗马", 2, p160), visit, city("佛罗伦萨", 2, p180), chest,
+     city("法兰克福", 3, p180), airport("慕尼黑"), city("汉堡", 3, p180), city("柏林", 3, p200),
+     city("科隆", 3, p200), chance, city("深圳", 4, p220), holiday, city("广州", 4, p220),
+     city("北京", 4, p220), airport("白云"), city("上海", 4, p220), city("京都", 5, p240), chest,
+     city("横滨", 5, p260), city("大阪", 5, p260), power, city("东京", 5, p280), airport("成田"),
+     city("悉尼", 6, p300), chance, city("墨尔本", 6, p300), city("珀斯", 6, p320), jail,
+     city("布里斯班", 6, p300), chest, city("西雅图", 7, p300), city("旧金山", 7, p350),
+     airport("洛杉矶"), chance, city("芝加哥", 7, p350), luxury, city("纽约", 7, p400)}};
+// clang-format on
 } // namespace
 
 const Board &layout(MapId id) {

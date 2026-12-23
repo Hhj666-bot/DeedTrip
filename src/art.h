@@ -60,6 +60,6 @@ QRectF tileRect(QRectF board, const rich::Board &, int i);
 // Board side a tile sits on: 0 bottom, 1 left, 2 top, 3 right, -1 for corners.
 int side(const rich::Board &, int i);
 QColor tileColor(const rich::Tile &);
-QString kindName(const rich::Tile &);
+QString deedSubtitle(const rich::Game &, int pos, const rich::CitySet &);
 void tile(QPainter &, QRectF, const rich::Board &, int id, const rich::Deed &, TileState);
 } // namespace art

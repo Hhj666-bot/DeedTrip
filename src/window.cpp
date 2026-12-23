@@ -1323,7 +1323,8 @@ void Window::miniDeed(QPainter &p, QRectF r, int id, double appear) {
     text(p, {r.left() + 36, r.top(), 140, 44}, t.label(), 18, fg, 700, left);
     QColor sub = fg;
     sub.setAlpha(190);
-    text(p, {r.right() - 150, r.top(), 136, 44}, kindName(t), 12, sub, 500, right);
+    const auto set = g.citySet(id);
+    text(p, {r.right() - 150, r.top(), 136, 44}, deedSubtitle(g, id, set), 12, sub, 500, right);
     const double y = r.top() + 52;
     if (t.price) {
         if (d.owner >= 0) {
@@ -1345,7 +1346,8 @@ void Window::miniDeed(QPainter &p, QRectF r, int id, double appear) {
                       now || next ? gold : QColor(Qt::transparent), next ? 1.4 : 1.2);
             text(p, {cell.left(), cell.top() + 6, w, 22}, i ? QString("%1级").arg(i) : "地租", 11,
                  now ? goldDeep : muted, 600);
-            text(p, {cell.left(), cell.top() + 28, w, 26}, money(t.rates[i]), 12, ink, 700);
+            text(p, {cell.left(), cell.top() + 28, w, 26}, "$" + QString::number(set.rent(t.rates[i])), 11,
+                 ink, 700);
         }
     } else {
         double top = t.price ? y + 30 : y + 8;
@@ -1637,11 +1639,12 @@ void Window::dialog(QPainter &p) {
                              "经过起点获得 $200，正好停在起点共获得 $300。",
                              "抵达空地可以购入，回到自己的城市可以升级，最高 5 级。",
                              "其他玩家到访时支付租金。点击任意格可查看价格与规则。",
+                             "集齐同色城市，该国各级租金提高。3 城加 20%，4 城加 30%。",
                              "现金归零即破产，所有地产归还。仅剩一人时该玩家获胜。",
                              "到达轮数上限后，以现金、地产原价和升级费用之和排名。",
                              "不限轮数时一直玩到只剩一人。入狱后自动跳过下一回合。"};
         for (int i = 0; i < lines.size(); ++i) {
-            double y = 214. + i * 39;
+            double y = 210. + i * 35;
             art::rect(p, {389, y + 6, 22, 22}, 11, "#FFF1D2");
             text(p, {389, y + 6, 22, 22}, QString::number(i + 1), 12, goldDeep, 700);
             text(p, {422, y, 520, 34}, lines[i], 15, ink, 400, left);
@@ -1717,7 +1720,9 @@ void Window::deed(QPainter &p, QRectF box) {
     text(p, {box.left() + 32, box.top() + 26, box.width() - 64, 46}, t.label(), 28, fg, 700);
     QColor sub = fg;
     sub.setAlpha(200);
-    text(p, {box.left() + 32, box.top() + 70, box.width() - 64, 26}, kindName(t), 14, sub, 500);
+    const auto set = g.citySet(selected);
+    text(p, {box.left() + 32, box.top() + 70, box.width() - 64, 26}, deedSubtitle(g, selected, set), 14, sub,
+         500);
     QRectF x(box.right() - 52, box.top() + 12, 40, 40);
     hit(x, close);
     if (x.contains(mouse))
@@ -1733,8 +1738,11 @@ void Window::deed(QPainter &p, QRectF box) {
         text(p, {box.right() - 232, y, 200, 32}, "售价 " + money(t.price), 16, brand, 700, right);
         rule(p, box.left() + 32, y + 44, box.width() - 64);
     }
-    text(p, {box.left() + 20, t.price ? y + 50 : y + 40, box.width() - 40, 34}, t.description(), 15, muted,
-         500);
+    QString description = t.description();
+    if (t.kind == Kind::City)
+        description += set.complete() ? "   ·   租金表已含加成"
+                                      : QString("   ·   集齐后租金 +%1%").arg(set.bonusPercent());
+    text(p, {box.left() + 20, t.price ? y + 50 : y + 40, box.width() - 40, 34}, description, 15, muted, 500);
     const double table = box.top() + 229;
     if (t.kind == Kind::City) {
         for (int i = 0; i < 6; ++i) {
@@ -1744,12 +1752,19 @@ void Window::deed(QPainter &p, QRectF box) {
                       now ? gold : QColor(Qt::transparent), 1.6);
             text(p, {cell.left(), table + 6, 64, 24}, i ? QString("%1 级").arg(i) : "地租", 12,
                  now ? goldDeep : muted, 600);
-            text(p, {cell.left(), table + 30, 64, 28}, money(t.rates[i]), 15, ink, 700);
+            text(p, {cell.left(), table + 30, 64, 28}, money(set.rent(t.rates[i])), 15, ink, 700);
         }
+        QStringList cities;
+        for (const auto &city : g.map().tiles)
+            if (city.kind == Kind::City && city.group == t.group)
+                cities << city.name;
+        text(p, {box.left() + 20, table + 71, box.width() - 40, 24}, cities.join("  ·  "), 13,
+             set.complete() ? brand : muted, 600);
     } else if (d.owner >= 0 && t.kind == Kind::Airport) {
         QRectF r(box.center().x() - 140, table + 6, 280, 50);
         art::rect(p, r, 12, "#F8F3E8");
         text(p, r, "当前机票费 " + money(g.rent(selected)), 17, ink, 700);
     }
-    button(p, {box.center().x() - 129, box.top() + 317, 258, 49}, "返回棋盘", close, true);
+    button(p, {box.center().x() - 129, box.top() + (t.kind == Kind::City ? 334 : 317), 258, 49}, "返回棋盘",
+           close, true);
 }
