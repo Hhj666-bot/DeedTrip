@@ -6,6 +6,10 @@
 
 namespace rich {
 constexpr int MaxSeats = 8;
+constexpr int LoanLimit = 1000, LoanStep = 100, InterestPercent = 10;
+constexpr int interest(int principal) {
+    return principal * InterestPercent / 100;
+}
 enum class MapId { Small, Medium, Large };
 inline bool validMap(int id) {
     return id >= int(MapId::Small) && id <= int(MapId::Large);
@@ -39,6 +43,7 @@ struct Player {
     int cash = 1000;
     int position = 0;
     bool skip = false;
+    int principal = 0;
 };
 struct Deed {
     int owner = -1;
@@ -51,7 +56,7 @@ struct CitySet {
     int rent(int base) const;
 };
 enum class Phase { Roll, Decide, End, Finished };
-enum class Action { Roll, Invest, End };
+enum class Action { Roll, Invest, End, Borrow, Repay };
 struct Game {
     std::vector<Player> players;
     std::vector<Deed> deeds;
@@ -64,17 +69,22 @@ struct Game {
     QString result;
     int count(int seat, Kind kind) const;
     int assets(int seat) const;
+    bool ranksBefore(int a, int b) const;
     CitySet citySet(int pos) const;
     int rent(int pos) const;
     int offer() const;
     bool canInvest() const;
+    bool canBank(int seat, Action action, int amount) const;
     Action strategy() const;
     void record(const QString &line);
-    bool act(int seat, Action action, std::mt19937 &random);
+    bool act(int seat, Action action, std::mt19937 &random, int amount = LoanStep);
 
   private:
     MapId mapId;
     void land(int roll, int event);
+    void describeOffer();
+    void bankrupt(int seat);
+    void chargeInterest();
     void next();
     void finish();
 };

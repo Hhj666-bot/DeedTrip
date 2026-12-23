@@ -38,7 +38,8 @@ class Session : public QObject {
     int humans() const { return int(game.players.size()) - addedBots; }
     void join(const QString &ip, quint16 port, QString name = {});
     void start();
-    void play(Action action);
+    int localSeat() const { return mode == Shared ? game.current : seat; }
+    void play(Action action, int amount = LoanStep);
     void say(QString message);
     void reset();
   signals:
@@ -85,6 +86,6 @@ class Session : public QObject {
     void drop(QTcpSocket *socket);
     void refresh();
     void addMessage(int id, QString line);
-    void advance(Action action);
+    void advance(int actor, Action action, int amount);
 };
 } // namespace rich

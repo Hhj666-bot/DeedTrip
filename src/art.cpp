@@ -71,6 +71,12 @@ void icon(QPainter &p, Icon what, QPointF at, double size, QColor c) {
         for (QPoint v : {QPoint(12, 5), QPoint(5, 19), QPoint(19, 19)})
             p.drawRoundedRect(QRect(v.x() - 3, v.y() - 3, 6, 6), 1.5, 1.5);
         break;
+    case Bank:
+        line({{2, 8}, {12, 2}, {22, 8}, {2, 8}});
+        for (int x : {5, 12, 19})
+            p.drawLine(x, 11, x, 17);
+        p.drawLine(2, 20, 22, 20);
+        break;
     case Book:
         line({{12, 6},
               {7, 4},

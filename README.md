@@ -44,7 +44,7 @@ Try eight players on Coastal Loop for frequent encounters, or play 40 rounds on 
 
 ## Play over a LAN
 
-Everyone should use the same version. The maps and rent rules changed in v2.2.0, so v2.1.0 and earlier clients cannot join these rooms.
+Everyone should use the same version. v2.3.0 synchronizes bank loans and cannot join rooms from v2.2.0 or earlier.
 
 ### Host or join a room
 
@@ -61,7 +61,7 @@ Nicknames can be up to six characters long. Leave yours blank to use a seat name
 - **To reclaim your seat**, let the client reconnect automatically or reopen the game on the same PC and join through the room list or the host's address. The game saves the last room ID and reconnect credentials under your Windows user account. A nickname alone won't restore a seat. If you run several clients on one PC, keep the original window open.
 - **When the timer expires**, a bot continues from the same point in the turn. The seat is now open to anyone. Returning players must also choose a seat.
 - **To join mid-game**, look for a room marked 选座. Enter a nickname, compare each bot's cash, net worth, and location, then click **Take over** (接管). You can take over an original bot or one that replaced a disconnected player. Reserved seats and bankrupt players are unavailable. The host processes competing requests in the order they arrive.
-- **When you take over**, you keep the piece, cash, properties, upgrades, position, and turn progress. If the bot already rolled, you play that roll. Your net worth chart starts when you join.
+- **When you take over**, you inherit the piece, cash, outstanding loan, properties, upgrades, position, and turn progress. Check the loan balance and interest on the seat list before choosing. If the bot already rolled, you play that roll. Your net worth chart starts when you join.
 - **When someone leaves the lobby**, their seat opens immediately. The host's PC runs the game. If the host leaves or closes the app, the room closes. There is no host migration or offline save. A rematch keeps connected players and original bots nobody took over. It drops temporary bots that were covering for disconnected guests.
 
 ### If you can't find a room
@@ -79,14 +79,25 @@ Each player starts with **$1,000** and rolls one six-sided die per turn. Collect
 - **Country sets** — Own every city of one color to raise rent at every level in that country. A **3-city set adds 20%** and a **4-city set adds 30%**. Owning three of four gives no bonus. The increase rounds to the nearest dollar, with a $1 minimum. Airports and utilities are separate. Click a city to see its set and current rents.
 - **Airports and utilities** — Airport rent is $25 times the number of airports held by that owner. At the waterworks or electric company, pay four times the die roll, or ten times the roll if one player owns both.
 - **Special spaces** — Treasure chests pay cash. Chance can give you money or cost you money. Vacation Island pays $300. If sent to jail, move to Just Visiting and skip your next turn. Landing on Just Visiting normally carries no penalty.
-- **Winning** — When your cash reaches zero, you go bankrupt and return your properties to the bank. The last player standing wins immediately. After 20 or 40 rounds, the highest net worth wins, with ties allowed. Net worth includes cash, property purchase prices, and upgrade costs. Unlimited games continue until one player remains.
+- **Winning** — Zero cash means bankruptcy. Your properties return to the bank and your loan is cleared. The last player standing wins immediately. After 20 or 40 rounds, the remaining players rank by net worth, with ties allowed. Net worth equals cash plus property prices and upgrade costs minus outstanding principal. Unlimited games continue until one player remains. If interest eliminates everyone in the same round, the game ends in a draw.
 
 Click a space to see its deed and rent schedule. A small piece marks the owner, and dots show the upgrade level. Hover over a player card to highlight that player's properties. On the results screen, hover over the chart to inspect net worth by round.
+
+### Bank loans
+
+Click **Bank** (银行) at the top or press **L**. Choose an amount in **$100 increments** and click **Borrow** (借入) or **Repay** (还款). Each player can owe up to **$1,000**. Borrowing and repaying leave your turn and die roll intact.
+
+- Borrow on your turn, including while deciding whether to buy or upgrade. You can repay early as long as you keep at least $1. In solo and LAN games, you can also repay during another player's turn. On a shared PC, only the current player controls their account.
+- At the end of every round, including the last, the bank charges **10% simple interest** on the remaining principal. Skipping a turn does not waive interest. Borrow $500 and repay $200 before the round ends, and you pay $30 that round. Interest payments do not reduce the principal.
+- If the charge uses up your cash, you go bankrupt. The bank never automatically borrows to cover a payment. Bots may borrow $100 to complete a country set and repay when they have spare cash.
+
+### Controls
 
 | Control | Action |
 | --- | --- |
 | Space | Roll, or end the turn when there is no purchase decision |
 | B | Buy or upgrade |
+| L | Open the bank |
 | E | Pass on a purchase and end the turn, or end a regular turn |
 | F11 / Esc | Toggle full screen / Go back |
 | Mouse wheel | Scroll through earlier entries in the full log (全部记录) or chat (聊天) |

@@ -49,7 +49,7 @@ QJsonObject snapshot(const Session &room) {
     const auto &g = room.game;
     QJsonArray people, deeds;
     for (auto &p : g.players)
-        people.append(QJsonArray{p.name, p.bot, p.cash, p.position, p.skip});
+        people.append(QJsonArray{p.name, p.bot, p.cash, p.position, p.skip, p.principal});
     for (auto &d : g.deeds)
         deeds.append(QJsonArray{d.owner, d.level});
     return {{"protocol", Protocol},
@@ -84,10 +84,12 @@ bool restore(Session &room, const QJsonObject &o) {
         return false;
     for (auto entry : people) {
         auto a = entry.toArray();
-        if (a.size() != 5)
+        if (a.size() != 6)
             return false;
         Player p{a[0].toString().left(12), a[1].toBool(), a[2].toInt(-1), a[3].toInt(-1), a[4].toBool()};
-        if (p.position < 0 || p.position >= g.size() || p.cash < 0 || p.cash > 100000000)
+        p.principal = a[5].toInt(-1);
+        if (p.position < 0 || p.position >= g.size() || p.cash < 0 || p.cash > 100000000 || p.principal < 0 ||
+            p.principal > LoanLimit || p.principal % LoanStep || (!p.cash && p.principal))
             return false;
         g.players.push_back(p);
     }
@@ -138,7 +140,7 @@ Session::Session(QObject *parent, int graceMs) : QObject(parent), grace(graceMs)
     });
     connect(&bot, &QTimer::timeout, this, [this] {
         if (playing && game.players[game.current].bot)
-            advance(game.strategy());
+            advance(game.current, game.strategy(), LoanStep);
     });
     connect(&server, &QTcpServer::newConnection, this, [this] {
         while (auto *s = server.nextPendingConnection()) {
@@ -590,10 +592,10 @@ void Session::receive(QTcpSocket *s, const QJsonObject &o) {
     int id = int(peers.indexOf(s)) + 1;
     if (o.contains("chat"))
         addMessage(id, o["chat"].toString());
-    else if (playing && id == game.current && game.revision == o["revision"].toInt(-1)) {
+    else if (playing && id > 0 && game.revision == o["revision"].toInt(-1)) {
         int a = o["action"].toInt(-1);
-        if (a >= 0 && a <= 2)
-            advance(Action(a));
+        if (a >= 0 && a <= int(Action::Repay))
+            advance(id, Action(a), o["amount"].toInt(0));
     }
 }
 
@@ -635,17 +637,19 @@ void Session::start() {
     refresh();
 }
 
-void Session::play(Action action) {
-    if (!myTurn())
+void Session::play(Action action, int amount) {
+    const int actor = localSeat();
+    if (!playing || reconnecting || choosing || actor < 0 || game.players[actor].bot ||
+        (!myTurn() && action != Action::Repay))
         return;
     if (mode == Guest)
-        sendFrame(peers.first(), {{"action", int(action)}, {"revision", game.revision}});
+        sendFrame(peers.first(), {{"action", int(action)}, {"amount", amount}, {"revision", game.revision}});
     else
-        advance(action);
+        advance(actor, action, amount);
 }
 
-void Session::advance(Action action) {
-    if (game.act(game.current, action, random))
+void Session::advance(int actor, Action action, int amount) {
+    if (game.act(actor, action, random, amount))
         refresh();
 }
 
@@ -672,6 +676,9 @@ void Session::refresh() {
     if (mode == Host) {
         if (game.phase == Phase::Finished)
             due.clear();
+        for (int id : due.keys())
+            if (!game.players[id].cash)
+                due.remove(id);
         advertise();
         auto packet = snapshot(*this);
         for (int i = 0; i < peers.size(); ++i)

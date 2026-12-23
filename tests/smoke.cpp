@@ -33,6 +33,19 @@ int main(int argc, char **argv) {
         return 8;
     click(947, 32);
     save("board");
+    click(826, 32);  // 银行
+    click(522, 409); // $300
+    save("bank");
+    click(510, 480);
+    if (room->game.players[0].principal != 300 || room->game.assets(0) != 1000)
+        return 30;
+    QTest::keyClick(&w, Qt::Key_L);
+    QTest::qWait(50);
+    save("bank-repay");
+    click(522, 409);
+    click(800, 480);
+    if (room->game.players[0].principal || room->game.players[0].cash != 1000)
+        return 31;
     click(660, 484); // 掷骰子
     QTest::qWait(1200);
     if (room->game.phase == rich::Phase::Roll)
@@ -133,6 +146,13 @@ int main(int argc, char **argv) {
     if (!room->playing || room->humans() != 2 || room->bots() != 2 || room->game.players.size() != 4)
         return 23;
     save("shared-mixed");
+    QTest::keyClick(&w, Qt::Key_L);
+    QTest::qWait(50);
+    click(909, 409);
+    click(510, 480);
+    if (room->game.players[0].principal != 1000 || room->game.players[1].principal)
+        return 32;
+    save("shared-loan");
     click(947, 32);
     if (!room->fast)
         return 24;
@@ -196,6 +216,13 @@ int main(int argc, char **argv) {
     if (!QTest::qWaitFor([&] { return room->seat == 7; }, 3000))
         return 19;
     save("take");
+    QTest::keyClick(&w, Qt::Key_L);
+    QTest::qWait(50);
+    click(510, 480); // A guest cannot borrow on the host's turn.
+    if (room->game.players[7].principal)
+        return 33;
+    QTest::keyClick(&w, Qt::Key_Escape);
+    QTest::qWait(50);
     w.resize(880, 547);
     save("compact");
     std::cout << "Window smoke test passed" << std::endl;

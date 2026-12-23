@@ -101,6 +101,70 @@ void countrySets() {
     land(large, 46);
     CHECK(large.players[1].cash == 954 && large.players[0].cash == 646);
 }
+void loans() {
+    auto g = fresh();
+    for (int amount : {-100, 0, 1, 150, 1100, 2147483647})
+        CHECK(!g.act(0, Action::Borrow, rng, amount));
+    CHECK(!g.act(1, Action::Borrow, rng) && !g.act(0, Action::Repay, rng));
+    CHECK(g.revision == 0 && g.act(0, Action::Borrow, rng, 1000));
+    CHECK(!g.act(0, Action::Borrow, rng) && !g.act(0, Action::Repay, rng, 150));
+    CHECK(g.assets(0) == 1000 && g.players[0].cash == 2000 && g.phase == Phase::Roll);
+    CHECK(g.act(0, Action::Repay, rng, 400));
+    CHECK(g.players[0].principal == 600 && g.assets(0) == 1000);
+    land(g, 12);
+    CHECK(g.act(0, Action::End, rng));
+    CHECK(g.act(0, Action::Repay, rng, 300) && g.current == 1 && g.phase == Phase::Roll);
+    CHECK(!g.act(0, Action::Repay, rng, 400));
+    land(g, 12);
+    g.players[0].skip = true;
+    CHECK(g.act(1, Action::End, rng) && g.current == 1 && g.round == 2);
+    CHECK(g.players[0].cash == 1270 && g.players[0].principal == 300);
+    land(g, 12);
+    CHECK(g.act(1, Action::End, rng) && g.round == 3);
+    CHECK(g.players[0].cash == 1240 && g.act(0, Action::Repay, rng, 300));
+    CHECK(g.players[0].cash == 940 && g.assets(0) == 940 && !g.players[0].principal);
+
+    g = fresh();
+    g.players[0].cash = 400;
+    land(g, 39);
+    CHECK(!g.canInvest() && g.result.contains("银行"));
+    const int die = g.dice;
+    CHECK(g.act(0, Action::Borrow, rng) && g.canInvest() && !g.result.contains("不足"));
+    CHECK(g.act(0, Action::Repay, rng) && !g.canInvest());
+    CHECK(g.act(0, Action::Borrow, rng) && g.dice == die && g.act(0, Action::Invest, rng));
+    CHECK(g.assets(0) == 400 && g.players[0].cash == 100 && !g.act(0, Action::Repay, rng));
+    CHECK(g.act(0, Action::Borrow, rng) && g.phase == Phase::End && !g.act(0, Action::Invest, rng));
+
+    g = fresh();
+    g.players[0].cash = 390;
+    g.deeds[34].owner = g.deeds[37].owner = 0;
+    land(g, 39);
+    CHECK(g.strategy() == Action::Borrow && g.act(0, g.strategy(), rng));
+    CHECK(g.strategy() == Action::Invest && g.act(0, g.strategy(), rng));
+    CHECK(g.rent(39) == 60 && g.strategy() == Action::End);
+
+    // Final interest is simultaneous. A bankrupt seat cannot outrank a survivor with negative equity.
+    g = fresh();
+    g.limit = 1;
+    g.players.push_back({"c"});
+    g.players[0].principal = g.players[1].principal = g.players[2].principal = 500;
+    g.players[0].cash = 50;
+    g.players[1].cash = 80;
+    g.players[2].cash = 60;
+    g.deeds[39] = {0, 4};
+    g.current = 2;
+    g.phase = Phase::End;
+    CHECK(g.act(2, Action::End, rng) && g.phase == Phase::Finished);
+    CHECK(g.players[0].cash == 0 && !g.players[0].principal && g.deeds[39].owner == -1);
+    CHECK(g.assets(1) == -470 && g.assets(2) == -490 && g.ranksBefore(1, 0));
+    CHECK(g.result == "b 获胜" && !g.act(2, Action::Borrow, rng) && !g.act(1, Action::Repay, rng));
+    g = fresh();
+    g.players[0].cash = g.players[1].cash = 9;
+    g.players[0].principal = g.players[1].principal = 100;
+    g.current = 1;
+    g.phase = Phase::End;
+    CHECK(g.act(1, Action::End, rng) && g.phase == Phase::Finished && g.result.contains("平局"));
+}
 void rules() {
     auto g = fresh();
     CHECK(!g.act(1, Action::Roll, rng));
@@ -167,7 +231,7 @@ void rules() {
         for (int j = 0; j < 2 + i % 7; ++j)
             g.players.push_back({QString::number(j)});
         while (g.phase != Phase::Finished) {
-            CHECK(g.players[g.current].cash > 0 && g.revision < 481 &&
+            CHECK(g.players[g.current].cash > 0 && g.revision < 1600 &&
                   g.players[g.current].position < g.size());
             CHECK(g.act(g.current, g.strategy(), rng));
             for (auto d : g.deeds)
@@ -183,6 +247,34 @@ template <class F> bool until(F f, int limit = 3000) {
         QThread::msleep(1);
     }
     return f();
+}
+void bankNetwork() {
+    Session host, guest;
+    CHECK(host.host(0, 20));
+    guest.join("127.0.0.1", host.address.section(' ', -1).toUShort());
+    CHECK(until([&] { return guest.seat == 1; }));
+    host.start();
+    CHECK(until([&] { return guest.playing; }));
+    host.play(Action::Borrow, 500);
+    CHECK(until([&] { return guest.game.players[0].principal == 500; }));
+    host.play(Action::Roll);
+    host.play(Action::End);
+    CHECK(until([&] { return guest.myTurn(); }));
+    guest.play(Action::Borrow, 300);
+    CHECK(until([&] { return guest.game.players[1].principal == 300; }));
+    host.play(Action::Repay, 200);
+    CHECK(until([&] { return guest.game.players[0].principal == 300 && guest.myTurn(); }));
+    guest.play(Action::Roll);
+    CHECK(until([&] { return guest.game.phase != Phase::Roll; }));
+    const int cash = guest.game.players[1].cash;
+    guest.play(Action::End);
+    CHECK(until([&] { return guest.game.round == 2; }));
+    CHECK(guest.game.players[1].cash == cash - 30 && guest.game.assets(1) == host.game.assets(1));
+    guest.play(Action::Repay, 300);
+    CHECK(until([&] { return !guest.game.players[1].principal; }));
+    CHECK(host.myTurn() && host.game.players[1].cash == cash - 330);
+    host.start();
+    CHECK(until([&] { return guest.game.revision == 0 && !guest.game.players[0].principal; }));
 }
 void network() {
     Session host, a, b, c, extra;
@@ -328,6 +420,7 @@ void takeover() {
     host.setBots(1);
     host.start();
     host.game.players[1].cash = 739;
+    host.game.players[1].principal = 200;
     for (int pos : {45, 46, 49, 51})
         host.game.deeds[pos] = {1, 2};
     host.play(Action::Roll);
@@ -342,7 +435,7 @@ void takeover() {
     original.join("127.0.0.1", port);
     CHECK(until([&] { return original.myTurn() && !host.reserved(1); }));
     CHECK(original.game.players[1].cash == 739 && fresh.choosing && original.game.players[1].name == "小明");
-    CHECK(original.game.rent(51) == 780);
+    CHECK(original.game.rent(51) == 780 && original.game.players[1].principal == 200);
     original.reset();
     CHECK(until([&] { return fresh.reserved(1); }));
     CHECK(until([&] { return fresh.available() == 2; }));
@@ -355,6 +448,7 @@ void takeover() {
     auto &lost = fresh.seat == 1 ? rival : fresh;
     CHECK(won.game.players[1].name == (&won == &fresh ? "阿星" : "小月"));
     CHECK(won.myTurn() && won.game.deeds[45].level == 2 && won.game.players[1].cash == 739);
+    CHECK(won.game.players[1].principal == 200 && won.game.assets(1) == host.game.assets(1));
     CHECK(lost.choosing && !lost.myTurn());
     lost.take(2);
     CHECK(until([&] { return lost.seat == 2 && host.bots() == 0 && !host.available(); }));
@@ -430,6 +524,8 @@ int main(int argc, char **argv) {
     automaticRecovery(app.arguments().contains("--full-grace"));
     rules();
     countrySets();
+    loans();
+    bankNetwork();
     sharedSeats();
     network();
     extendedNetwork();

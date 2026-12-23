@@ -26,7 +26,7 @@ class Window : public QWidget {
 
   private:
     enum class Page { Main, SharedSetup, Lan, Lobby, Connecting, Choose, Match };
-    enum class Dialog { None, Rules, Leave, Tile, Error, History, Chat };
+    enum class Dialog { None, Rules, Leave, Tile, Error, History, Chat, Bank };
     using Callback = std::function<void()>;
     struct Hit {
         QRectF r;
@@ -73,6 +73,7 @@ class Window : public QWidget {
     QPointF marker(int pos) const;
     int sharedHumans = 4, sharedBots = 0;
     int seats = 4, rounds = 20, selected = -1, offset = 0, readCount = 0;
+    int bankAmount = rich::LoanStep;
     QString problem;
     int moving = -1, origin = 0, steps = 0;
     double factor() const;
@@ -104,6 +105,7 @@ class Window : public QWidget {
     void players(QPainter &);
     void feed(QPainter &);
     void dialog(QPainter &);
+    void bank(QPainter &);
     void deed(QPainter &, QRectF box);
     void journal(QPainter &, QRectF area, const QStringList &);
     void drawPlayers(QPainter &);

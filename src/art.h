@@ -21,6 +21,7 @@ enum Icon {
     Users,
     Network,
     Book,
+    Bank,
     Expand,
     Back,
     Close,
