@@ -28,10 +28,13 @@ class Session : public QObject {
     int seat = 0;
     QStringList chat;
     QString address;
+    QStringList endpoints() const;
     bool online() const { return mode == Host || mode == Guest; }
     bool myTurn() const;
-    void local(Mode localMode, int people, int computers, int rounds, MapId map = MapId::Medium);
-    bool host(quint16 port, int rounds, MapId map = MapId::Medium, QString name = {});
+    void local(Mode localMode, int people, int computers, int rounds, MapId map = MapId::Medium,
+               int rate = DefaultRate);
+    bool host(quint16 port, int rounds, MapId map = MapId::Medium, QString name = {}, int rate = DefaultRate);
+    void setRate(int rate);
     void setBots(int count);
     void setMap(MapId map);
     int bots() const { return addedBots; }

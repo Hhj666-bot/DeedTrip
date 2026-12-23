@@ -103,6 +103,18 @@ void countrySets() {
 }
 void loans() {
     auto g = fresh();
+    CHECK(g.interestRate == 3 && g.interest(300) == 9);
+    for (int rate = 0; rate <= 10; ++rate) {
+        auto round = fresh();
+        round.interestRate = rate;
+        round.players[0].principal = 300;
+        round.current = 1;
+        round.phase = Phase::End;
+        CHECK(round.act(1, Action::End, rng));
+        CHECK(round.players[0].cash == 1000 - 3 * rate);
+        CHECK(round.log.join(" ").contains("银行利息") == (rate > 0));
+    }
+    g.interestRate = 10;
     for (int amount : {-100, 0, 1, 150, 1100, 2147483647})
         CHECK(!g.act(0, Action::Borrow, rng, amount));
     CHECK(!g.act(1, Action::Borrow, rng) && !g.act(0, Action::Repay, rng));
@@ -145,6 +157,7 @@ void loans() {
 
     // Final interest is simultaneous. A bankrupt seat cannot outrank a survivor with negative equity.
     g = fresh();
+    g.interestRate = 10;
     g.limit = 1;
     g.players.push_back({"c"});
     g.players[0].principal = g.players[1].principal = g.players[2].principal = 500;
@@ -159,6 +172,7 @@ void loans() {
     CHECK(g.assets(1) == -470 && g.assets(2) == -490 && g.ranksBefore(1, 0));
     CHECK(g.result == "b 获胜" && !g.act(2, Action::Borrow, rng) && !g.act(1, Action::Repay, rng));
     g = fresh();
+    g.interestRate = 10;
     g.players[0].cash = g.players[1].cash = 9;
     g.players[0].principal = g.players[1].principal = 100;
     g.current = 1;
@@ -248,13 +262,40 @@ template <class F> bool until(F f, int limit = 3000) {
     }
     return f();
 }
+void joinErrors() {
+    Session guest;
+    QString error;
+    QObject::connect(&guest, &Session::error, [&](QString message) { error = message; });
+    QTcpServer probe;
+    CHECK(probe.listen(QHostAddress::LocalHost, 0));
+    guest.join("127.0.0.1", probe.serverPort());
+    CHECK(until([&] { return probe.hasPendingConnections(); }));
+    probe.nextPendingConnection()->write("{\"hello\":4}\n");
+    CHECK(until([&] { return error.contains("版本不兼容"); }));
+    const auto port = probe.serverPort();
+    probe.close();
+    guest.join("127.0.0.1", port);
+    CHECK(until([&] { return error.contains("拒绝连接") && error.contains(QString::number(port)); }, 8000));
+}
 void bankNetwork() {
     Session host, guest;
+    CHECK(!host.host(0, 20, MapId::Small, {}, -1));
     CHECK(host.host(0, 20));
-    guest.join("127.0.0.1", host.address.section(' ', -1).toUShort());
+    const auto ip = ownAddress().isEmpty() ? QString("127.0.0.1") : ownAddress();
+    CHECK(host.endpoints().first() == ip + ":" + host.address.section(' ', -1));
+    guest.join(ip, host.address.section(' ', -1).toUShort());
     CHECK(until([&] { return guest.seat == 1; }));
+    host.setRate(11);
+    CHECK(host.game.interestRate == 3 && guest.game.interestRate == 3);
+    host.setRate(7);
+    host.setMap(MapId::Large);
+    CHECK(until([&] { return guest.game.map().id == MapId::Large && guest.game.interestRate == 7; }));
+    guest.setRate(0);
+    CHECK(guest.game.interestRate == 7);
     host.start();
     CHECK(until([&] { return guest.playing; }));
+    host.setRate(10);
+    CHECK(host.game.interestRate == 7 && guest.game.interestRate == 7);
     host.play(Action::Borrow, 500);
     CHECK(until([&] { return guest.game.players[0].principal == 500; }));
     host.play(Action::Roll);
@@ -269,12 +310,13 @@ void bankNetwork() {
     const int cash = guest.game.players[1].cash;
     guest.play(Action::End);
     CHECK(until([&] { return guest.game.round == 2; }));
-    CHECK(guest.game.players[1].cash == cash - 30 && guest.game.assets(1) == host.game.assets(1));
+    CHECK(guest.game.players[1].cash == cash - 21 && guest.game.assets(1) == host.game.assets(1));
     guest.play(Action::Repay, 300);
     CHECK(until([&] { return !guest.game.players[1].principal; }));
-    CHECK(host.myTurn() && host.game.players[1].cash == cash - 330);
+    CHECK(host.myTurn() && host.game.players[1].cash == cash - 321);
     host.start();
     CHECK(until([&] { return guest.game.revision == 0 && !guest.game.players[0].principal; }));
+    CHECK(guest.game.interestRate == 7);
 }
 void network() {
     Session host, a, b, c, extra;
@@ -284,10 +326,13 @@ void network() {
     auto port = host.address.section(' ', -1).toUShort();
     auto listed = [&](int players) {
         return std::any_of(finder.rooms().begin(), finder.rooms().end(), [&](const Room &r) {
-            return r.port == port && r.players == players && r.limit == 20;
+            return r.port == port && r.players == players && r.limit == 20 &&
+                   r.rate == host.game.interestRate;
         });
     };
     CHECK(until(([&] { return listed(1); })));
+    host.setRate(0);
+    CHECK(until([&] { return listed(1); }));
     int id = 1;
     for (auto guest : {&a, &b, &c}) {
         guest->join("127.0.0.1", port, "海风");
@@ -525,6 +570,7 @@ int main(int argc, char **argv) {
     rules();
     countrySets();
     loans();
+    joinErrors();
     bankNetwork();
     sharedSeats();
     network();

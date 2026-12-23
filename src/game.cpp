@@ -272,6 +272,8 @@ void Game::bankrupt(int seat) {
 }
 
 void Game::chargeInterest() {
+    if (!interestRate)
+        return;
     for (int i = 0; i < int(players.size()); ++i) {
         auto &p = players[i];
         if (!p.principal)

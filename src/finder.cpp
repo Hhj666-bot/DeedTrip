@@ -1,7 +1,7 @@
 #include "finder.h"
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonArray>
+#include <QNetworkProxy>
 #include <QNetworkDatagram>
 #include <QNetworkInterface>
 #include <algorithm>
@@ -58,28 +58,19 @@ QString ownAddress() {
     return best;
 }
 
-QByteArray announcement(const QString &id, const QString &name, const QStringList &ips, quint16 port,
-                        int players, int limit, MapId map, int bots, bool playing, int openBots, int waiting,
-                        bool closed) {
-    QJsonObject o{{"deedtrip", "room"},
-                  {"protocol", Protocol},
-                  {"map", int(map)},
-                  {"bots", bots},
-                  {"playing", playing},
-                  {"openBots", openBots},
-                  {"waiting", waiting},
-                  {"id", id},
-                  {"name", name},
-                  {"port", port},
-                  {"players", players},
-                  {"limit", limit},
-                  {"ips", QJsonArray::fromStringList(ips)}};
+QByteArray announcement(const QString &id, const QString &name, quint16 port, int players, int limit,
+                        MapId map, int bots, bool playing, int openBots, int waiting, bool closed, int rate) {
+    QJsonObject o{{"deedtrip", "room"}, {"protocol", Protocol}, {"map", int(map)},    {"bots", bots},
+                  {"playing", playing}, {"openBots", openBots}, {"waiting", waiting}, {"id", id},
+                  {"name", name},       {"port", port},         {"players", players}, {"limit", limit},
+                  {"rate", rate}};
     if (closed)
         o["closed"] = true;
     return QJsonDocument(o).toJson(QJsonDocument::Compact);
 }
 
 Finder::Finder(QObject *parent) : QObject(parent) {
+    socket.setProxy(QNetworkProxy::NoProxy);
     connect(&socket, &QUdpSocket::readyRead, this, &Finder::read);
     connect(&sweep, &QTimer::timeout, this, [this] {
         const qint64 now = clock.elapsed();
@@ -102,6 +93,7 @@ bool Finder::start() {
 }
 
 void Finder::stop() {
+    mismatchUntil = 0;
     socket.close();
     sweep.stop();
     if (!found.isEmpty()) {
@@ -120,18 +112,25 @@ void Finder::read() {
         if (!doc.isObject() || !ipv4)
             continue;
         const auto o = doc.object();
-        QStringList ips;
-        for (const auto &v : o["ips"].toArray())
-            if (ips.size() < 8)
-                ips << v.toString();
+        if (o["deedtrip"].toString() != "room")
+            continue;
+        if (o["protocol"].toInt() != Protocol) {
+            mismatchUntil = clock.elapsed() + Forget;
+            continue;
+        }
+        // Only the source of this datagram identifies the interface that reached us.
+        const QHostAddress source(sender);
+        const bool here =
+            source.isLoopback() ||
+            std::any_of(local.begin(), local.end(), [&](const auto &entry) { return entry.ip() == source; });
         Room r{o["id"].toString().left(16),
                o["name"].toString().simplified().left(24),
-               reach(QHostAddress(sender), ips),
+               here ? QString("127.0.0.1") : source.toString(),
                quint16(o["port"].toInt()),
                o["players"].toInt(),
                o["limit"].toInt(-1),
                clock.elapsed()};
-        if (o["deedtrip"].toString() != "room" || o["protocol"].toInt() != Protocol || r.id.isEmpty())
+        if (r.id.isEmpty())
             continue;
         if (o["closed"].toBool()) {
             dirty |= found.removeIf([&](const Room &x) { return x.id == r.id; }) > 0;
@@ -139,8 +138,9 @@ void Finder::read() {
         }
         const int id = o["map"].toInt(-1);
         r.bots = o["bots"].toInt(-1);
-        if (!r.port || !validMap(id) || r.players < 1 || r.players > MaxSeats || r.bots < 0 ||
-            r.bots >= r.players || r.limit < 0 || r.limit > 1000)
+        r.rate = o["rate"].toInt(-1);
+        if (!r.port || !validMap(id) || !validRate(r.rate) || r.players < 1 || r.players > MaxSeats ||
+            r.bots < 0 || r.bots >= r.players || r.limit < 0 || r.limit > 1000)
             continue;
         r.map = MapId(id);
         r.playing = o["playing"].toBool();
@@ -156,7 +156,7 @@ void Finder::read() {
         }
         if (it->address != r.address || it->players != r.players || it->limit != r.limit ||
             it->port != r.port || it->map != r.map || it->bots != r.bots || it->playing != r.playing ||
-            it->openBots != r.openBots || it->waiting != r.waiting)
+            it->openBots != r.openBots || it->waiting != r.waiting || it->rate != r.rate)
             dirty = true;
         *it = r;
     }
@@ -164,25 +164,4 @@ void Finder::read() {
         emit changed();
 }
 
-// Picks the address this computer should dial to reach a host.
-QString Finder::reach(const QHostAddress &sender, const QStringList &ips) const {
-    QList<QHostAddress> theirs;
-    for (const auto &s : ips)
-        if (QHostAddress ip(s); usable(ip))
-            theirs << ip;
-    // The host is this very computer.
-    for (const auto &ip : theirs)
-        if (std::any_of(local.begin(), local.end(), [&](const auto &e) { return e.ip() == ip; }))
-            return "127.0.0.1";
-    if (theirs.isEmpty() && sender.isLoopback())
-        return "127.0.0.1";
-    // An address on a network we share.
-    for (const auto &ip : theirs)
-        for (const auto &e : local)
-            if (e.prefixLength() > 0 && ip.isInSubnet(e.ip(), e.prefixLength()))
-                return ip.toString();
-    if (usable(sender))
-        return sender.toString();
-    return theirs.isEmpty() ? sender.toString() : theirs.front().toString();
-}
 } // namespace rich

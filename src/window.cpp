@@ -1,5 +1,6 @@
 #include "window.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QIntValidator>
@@ -105,7 +106,8 @@ Window::Window(QWidget *parent)
     nick->setObjectName("nickname");
     nick->setMaxLength(6);
     nick->setPlaceholderText("选填，最多 6 个字");
-    ip->setPlaceholderText("房主 IPv4 地址");
+    ip->setObjectName("hostAddress");
+    ip->setPlaceholderText("房主 IP 或 IP:端口");
     ip->setMaxLength(64);
     port->setText("3002");
     port->setValidator(new QIntValidator(1, 65535, port));
@@ -122,12 +124,12 @@ Window::Window(QWidget *parent)
         offset = 0;
     });
     connect(&session, &Session::changed, this, &Window::changed);
-    connect(&finder, &Finder::changed, this, [this] {
-        suggest();
-        update();
-    });
+    connect(&finder, &Finder::changed, this, [this] { update(); });
     connect(&session, &Session::error, this, [this](QString error) {
+        const bool joining = page == Page::Connecting && !session.playing;
         home();
+        if (joining)
+            showPage(Page::Lan);
         problem = error;
         overlay(Dialog::Error);
     });
@@ -213,7 +215,6 @@ void Window::showPage(Page target) {
     if (page == Page::Lan) {
         finderFailed = !finder.start();
         localIp = ownAddress();
-        suggest();
     } else
         finder.stop();
     overlay(Dialog::None);
@@ -847,7 +848,7 @@ void Window::start(QPainter &p) {
     };
     const Mode modes[] = {
         {"人机对战", QString("你与 %1 名电脑对手").arg(seats - 1), Play,
-         [this] { session.local(Session::Solo, 1, seats - 1, rounds, preferred); }},
+         [this] { session.local(Session::Solo, 1, seats - 1, rounds, preferred, rate); }},
         {"同屏对战", "设置真人与电脑人数", Users,
          [this] {
              if (sharedHumans + sharedBots != seats) {
@@ -901,7 +902,22 @@ void Window::start(QPainter &p) {
     choice(p, {786, y, 216, 44}, {"20", "40", "不限"}, {20, 40, 0}, &rounds);
     text(p, {318, 608, 44, 46}, "地图", 14, muted, 600, left);
     maps(p, {363, 605, 639, 52});
-    text(p, {355, 663, 610, 24}, "可自由选图，推荐人数仅供参考   ·   点击任意格查看地契", 13, muted, 400);
+    rateControl(p, 318, 663);
+    text(p, {582, 665, 420, 28}, "每轮按未还本金计息   ·   点击棋盘查看地契", 13, muted, 400, right);
+}
+
+void Window::rateControl(QPainter &p, double x, double y) {
+    const bool host = session.mode == Session::Host;
+    const int value = host ? session.game.interestRate : rate;
+    auto change = [this, host](int next) {
+        rate = next;
+        if (host)
+            session.setRate(next);
+    };
+    text(p, {x, y, 86, 32}, "贷款利率", 14, ink, 600, left);
+    button(p, {x + 87, y, 39, 32}, "−", [=] { change(value - 1); }, false, -1, value > 0);
+    text(p, {x + 126, y, 60, 32}, QString("%1%").arg(value), 16, brand, 700);
+    button(p, {x + 186, y, 39, 32}, "+", [=] { change(value + 1); }, false, -1, value < MaxRate);
 }
 
 void Window::sharedSetup(QPainter &p) {
@@ -930,13 +946,13 @@ void Window::sharedSetup(QPainter &p) {
     label(445, "对局轮数");
     choice(p, {493, 445, 423, 44}, {"20 轮", "40 轮", "不限"}, {20, 40, 0}, &rounds);
     maps(p, {404, 506, 512, 52});
-    text(p, {404, 568, 512, 28},
-         sharedBots ? "真人先轮流操作，随后电脑自动行动" : "真人轮流操作，可添加电脑一起玩", 14, muted, 500);
+    rateControl(p, 404, 566);
+    text(p, {650, 568, 266, 28}, "每轮结束时按未还本金计息", 13, muted, 500, right);
     button(
         p, {404, 609, 512, 52}, "开始对局",
         [this] {
             seats = sharedHumans + sharedBots;
-            session.local(Session::Shared, sharedHumans, sharedBots, rounds, preferred);
+            session.local(Session::Shared, sharedHumans, sharedBots, rounds, preferred, rate);
         },
         true, Play);
 }
@@ -973,17 +989,20 @@ void Window::lobby(QPainter &p) {
         text(p, {460, 168, 400, 39}, "局域网对战", 23, ink, 700);
         text(p, {474, 212, 75, 36}, "我的昵称", 14, ink, 600, left);
         nearby(p, {474, 254, 372, 180});
-        text(p, {474, 420, 150, 24}, "手动输入地址", 12, muted, 600, left);
+        text(p, {474, 420, 150, 24}, "粘贴房主地址直连", 12, muted, 600, left);
         text(p, {646, 420, 200, 24}, "本机 IP  " + (localIp.isEmpty() ? QString("未联网") : localIp), 12,
              localIp.isEmpty() ? muted : brand, 600, right);
         button(p, {776, 448, 70, 42}, "加入", [this] {
-            if (!port->hasAcceptableInput() ||
-                QHostAddress(ip->text().trimmed()).protocol() != QAbstractSocket::IPv4Protocol) {
+            const auto parts = ip->text().trimmed().split(':');
+            const auto host = parts.first().trimmed();
+            const auto number = (parts.size() == 2 ? parts.last() : port->text()).trimmed().toUShort();
+            if (parts.size() > 2 || !number ||
+                QHostAddress(host).protocol() != QAbstractSocket::IPv4Protocol) {
                 problem = "请输入有效的 IPv4 地址和端口（1–65535）";
                 overlay(Dialog::Error);
                 return;
             }
-            connectTo(ip->text().trimmed(), port->text().toUShort());
+            connectTo(host, number);
         });
         rule(p, 474, 512, 372);
         art::rect(p, {644, 502, 32, 20}, 4, paper);
@@ -993,8 +1012,10 @@ void Window::lobby(QPainter &p) {
         button(
             p, {474, 588, 372, 46}, "创建房间",
             [this] {
+                addressIndex = 0;
+                copiedUntil = 0;
                 if (!port->hasAcceptableInput() ||
-                    !session.host(port->text().toUShort(), rounds, preferred, nick->text())) {
+                    !session.host(port->text().toUShort(), rounds, preferred, nick->text(), rate)) {
                     problem = "端口不可用，请尝试其他端口";
                     overlay(Dialog::Error);
                 }
@@ -1014,7 +1035,29 @@ void Window::lobby(QPainter &p) {
         const int total = int(session.game.players.size());
         card(p, {370, 173, 580, 520}, 22);
         text(p, {405, 188, 510, 42}, "等待玩家加入", 25, ink, 700);
-        text(p, {386, 234, 548, 24}, session.address, 14, brand, 600);
+        if (host) {
+            const auto addresses = session.endpoints();
+            const QString endpoint = addresses.at(addressIndex);
+            text(p, {404, 230, 284, 32}, (endpoint.startsWith("127.") ? "仅限本机  " : "直连  ") + endpoint,
+                 15, brand, 600, left);
+            if (addresses.size() > 1)
+                link(
+                    p, {680, 230, 112, 32}, "切换网卡",
+                    [this, count = addresses.size()] {
+                        addressIndex = (addressIndex + 1) % count;
+                        copiedUntil = 0;
+                    },
+                    -1, false, 13);
+            link(
+                p, {800, 230, 116, 32}, clock.elapsed() < copiedUntil ? "已复制" : "复制地址",
+                [this, endpoint] {
+                    QApplication::clipboard()->setText(endpoint);
+                    copiedUntil = clock.elapsed() + 1800;
+                    QTimer::singleShot(1850, this, [this] { update(); });
+                },
+                -1, false, 14);
+        } else
+            text(p, {386, 234, 548, 24}, session.address, 14, brand, 600);
         text(p, {398, 264, 524, 24},
              QString("%1 位真人  ·  %2 名电脑  ·  共 %3 / 8 人  ·  %4")
                  .arg(session.humans())
@@ -1042,12 +1085,8 @@ void Window::lobby(QPainter &p) {
                 text(p, {x + 181, y, 55, 38}, "房主", 13, goldDeep, 700, right);
         }
         if (host) {
-            text(p, {403, 490, 130, 40}, "电脑人数", 14, ink, 600, left);
-            text(p, {490, 490, 180, 40},
-                 total == 1       ? "等朋友加入或添加电脑"
-                 : session.bots() ? "开局前可调整"
-                                  : "不添加电脑",
-                 13, muted, 400, left);
+            rateControl(p, 403, 492);
+            text(p, {658, 490, 82, 36}, "电脑人数", 14, ink, 600, left);
             button(
                 p, {744, 490, 50, 36}, "−", [this] { session.setBots(session.bots() - 1); }, false, -1,
                 session.bots() > 0);
@@ -1059,7 +1098,9 @@ void Window::lobby(QPainter &p) {
         } else {
             text(p, {398, 510, 524, 36},
                  session.game.map().name + QString("  ·  %1 格").arg(session.game.size()), 18, brand, 700);
-            text(p, {398, 551, 524, 30}, "房主可以调整地图和电脑人数", 14, muted, 500);
+            text(p, {398, 551, 524, 30},
+                 QString("贷款利率 %1% / 轮   ·   由房主设置").arg(session.game.interestRate), 14, muted,
+                 500);
         }
         button(
             p, {403, 624, 514, 48}, host ? "开始对局" : "等待房主开始", [this] { session.start(); }, true, -1,
@@ -1089,7 +1130,7 @@ void Window::takeover(QPainter &p) {
              "现金 " + money(a.cash) + "   ·   净资产 " + money(g.assets(i)), 13, ink, 600, left);
         if (a.principal)
             text(p, {577, y + 23, 215, 22},
-                 "贷款 " + money(a.principal) + "  ·  每轮利息 " + money(interest(a.principal)), 12, loss,
+                 "贷款 " + money(a.principal) + "  ·  每轮利息 " + money(g.interest(a.principal)), 12, loss,
                  500, left);
         if (available) {
             art::rect(p, {810, y + 8, 95, 33}, 10, gold);
@@ -1097,17 +1138,6 @@ void Window::takeover(QPainter &p) {
             hit(r, [this, i] { session.take(i); });
         } else
             text(p, {790, y, 117, 49}, QString("保留 %1 秒").arg(session.remaining(i)), 13, muted, 600);
-    }
-}
-
-// Pre-fills the host address: a room we can hear, else this computer's own address,
-// whose network prefix is usually shared with the host. Never replaces what the player typed.
-void Window::suggest() {
-    const auto &rooms = finder.rooms();
-    QString guess = !rooms.isEmpty() ? rooms.back().address : !localIp.isEmpty() ? localIp : "127.0.0.1";
-    if (ip->text().trimmed().isEmpty() || ip->text() == autoIp) {
-        ip->setText(guess);
-        autoIp = guess;
     }
 }
 
@@ -1133,10 +1163,13 @@ void Window::nearby(QPainter &p, QRectF box) {
         p.drawRoundedRect(list, 12, 12);
         icon(p, Network, {list.center().x(), list.top() + 44}, 26, QColor("#C9BD9F"));
         text(p, {list.left(), list.top() + 66, list.width(), 24},
-             finderFailed ? "无法监听局域网广播，请手动输入地址" : "暂未发现房间", 14, ink, 600);
+             finderFailed            ? "无法监听局域网广播，请手动输入地址"
+             : finder.incompatible() ? "发现其他版本的房间，请统一版本"
+                                     : "暂未发现房间",
+             14, ink, 600);
         text(p, {list.left(), list.top() + 92, list.width(), 22},
              finderFailed ? "可能有其他程序占用了端口 " + QString::number(DiscoveryPort)
-                          : "请让房主先创建房间，或在下方手动输入地址",
+                          : "跨网段可能搜不到，请粘贴房主复制的直连地址",
              12, muted, 400);
     }
     for (int i = 0; i < std::min<int>(3, int(rooms.size())); ++i) {
@@ -1149,15 +1182,16 @@ void Window::nearby(QPainter &p, QRectF box) {
         icon(p, Network, {row.left() + 22, row.top() + 20}, 16, brand);
         text(p, {row.left() + 44, row.top() + 2, 190, 20},
              (room.name.isEmpty() ? QString("局域网") : room.name) + " 的房间", 14, ink, 700, left);
-        text(p, {row.left() + 44, row.top() + 20, 210, 18},
-             room.address + " : " + QString::number(room.port) + "  ·  " + duration(room.limit), 11, muted,
-             500, left);
+        text(p, {row.left() + 44, row.top() + 20, 172, 18},
+             room.address + ":" + QString::number(room.port) + "  ·  " + QString::number(room.rate) +
+                 "% 利率",
+             11, muted, 500, left);
         const QString status = room.playing
                                    ? (room.openBots ? QString("%1 可接管").arg(room.openBots) : "等待重连")
                                    : QString("%1/8 · %2 电脑").arg(room.players).arg(room.bots);
         text(p, {row.right() - 155, row.top() + 1, 94, 20}, status, 12, brand, 700, right);
-        text(p, {row.right() - 155, row.top() + 20, 94, 18}, rich::layout(room.map).name, 11, muted, 500,
-             right);
+        text(p, {row.right() - 155, row.top() + 20, 94, 18},
+             rich::layout(room.map).name + " · " + duration(room.limit), 11, muted, 500, right);
         const QRectF go(row.right() - 54, row.top() + 7, 46, 26);
         art::rect(p, go, 13, full ? QColor("#ECE6D8") : hover ? brand : QColor("#DCEDE7"));
         text(p, go,
@@ -1682,15 +1716,17 @@ void Window::dialog(QPainter &p) {
         card(p, box, 22);
         link(p, {box.right() - 56, 132, 40, 40}, {}, close, Close);
         text(p, {460, 150, 400, 45}, "游戏规则", 26, ink, 700);
-        QStringList lines = {"每人持有 $1,000，轮流掷一枚骰子。所有人行动一次为一轮。",
-                             "经过起点获得 $200，正好停在起点共获得 $300。",
-                             "抵达空地可以购入，回到自己的城市可以升级，最高 5 级。",
-                             "其他玩家到访时支付租金。点击任意格可查看价格与规则。",
-                             "集齐同色城市，该国各级租金提高。3 城加 20%，4 城加 30%。",
-                             "现金归零即破产，所有地产归还。仅剩一人时该玩家获胜。",
-                             "银行可借 $1,000。每轮末扣本金的 10% 作利息，可提前还款。",
-                             "到达轮数上限后，按现金加地产与升级投入、减未还本金排名。",
-                             "不限轮数时一直玩到只剩一人。入狱后自动跳过下一回合。"};
+        QStringList lines = {
+            "每人持有 $1,000，轮流掷一枚骰子。所有人行动一次为一轮。",
+            "经过起点获得 $200，正好停在起点共获得 $300。",
+            "抵达空地可以购入，回到自己的城市可以升级，最高 5 级。",
+            "其他玩家到访时支付租金。点击任意格可查看价格与规则。",
+            "集齐同色城市，该国各级租金提高。3 城加 20%，4 城加 30%。",
+            "现金归零即破产，所有地产归还。仅剩一人时该玩家获胜。",
+            QString("最多借 $1,000，按剩余本金每轮收取 %1% 利息，可提前还款。")
+                .arg(session.playing || page == Page::Lobby ? session.game.interestRate : rate),
+            "到达轮数上限后，按现金加地产与升级投入、减未还本金排名。",
+            "不限轮数时一直玩到只剩一人。入狱后自动跳过下一回合。"};
         for (int i = 0; i < lines.size(); ++i) {
             double y = 204. + i * 32;
             art::rect(p, {389, y + 6, 22, 22}, 11, "#FFF1D2");
@@ -1730,7 +1766,9 @@ void Window::dialog(QPainter &p) {
         QString info = session.mode == Session::Guest  ? "保留座位 60 秒，超时后由电脑接管"
                        : session.mode == Session::Host ? "房间将关闭，所有玩家都会离开"
                                                        : "当前进度不会保存";
-        text(p, {460, 402, 400, 50}, leave ? info : problem, 15, muted, 500);
+        p.setFont(typeface(15, 500));
+        p.setPen(muted);
+        p.drawText(QRectF(460, 401, 400, 70), Qt::AlignCenter | Qt::TextWrapAnywhere, leave ? info : problem);
         if (leave) {
             button(p, {466, 478, 186, 50}, "离开对局", [this] { home(); });
             button(p, {668, 478, 186, 50}, "继续游戏", close, true);
@@ -1765,7 +1803,7 @@ void Window::bank(QPainter &p) {
     balance(380, "现金", a.cash, ink);
     balance(520, "可借额度", LoanLimit - a.principal, brand);
     balance(660, "未还本金", a.principal, ink);
-    balance(800, "本轮利息", interest(a.principal), a.principal ? loss : ink);
+    balance(800, "本轮利息", g.interest(a.principal), g.interest(a.principal) ? loss : ink);
     text(p, {380, 350, 560, 28}, "选择金额", 15, ink, 700, left);
     text(p, {380, 350, 560, 28}, session.myTurn() ? "借还不消耗回合" : "轮到你时可借款，现在可提前还款", 13,
          muted, 500, right);
@@ -1782,7 +1820,7 @@ void Window::bank(QPainter &p) {
     button(
         p, {669, 457, 271, 48}, "还款 " + money(bankAmount),
         [this] { session.play(Action::Repay, bankAmount); }, false, -1, repay);
-    auto after = [](int principal) { return "操作后每轮利息 " + money(interest(principal)); };
+    auto after = [&g](int principal) { return "操作后每轮利息 " + money(g.interest(principal)); };
     text(p, {380, 512, 271, 26},
          borrow ? after(a.principal + bankAmount) : (session.myTurn() ? "超出可借额度" : "仅限自己回合借款"),
          13, muted, 500);
@@ -1794,8 +1832,8 @@ void Window::bank(QPainter &p) {
          13, muted, 500);
     rule(p, 380, 551, 560);
     text(p, {380, 562, 560, 28},
-         QString("每轮结束时按剩余本金收取 %1% 单利，现金归零即破产。").arg(InterestPercent), 14, ink, 500);
-    const bool risk = repay && a.cash - bankAmount <= interest(a.principal - bankAmount);
+         QString("每轮结束时按剩余本金收取 %1% 单利，现金归零即破产。").arg(g.interestRate), 14, ink, 500);
+    const bool risk = repay && a.cash - bankAmount <= g.interest(a.principal - bankAmount);
     text(p, {380, 594, 560, 26},
          risk ? "还款后现金不足以支付本轮利息，请预留资金。" : "净资产已扣除未还本金。按 Esc 返回棋盘。", 13,
          risk ? loss : muted, 500);

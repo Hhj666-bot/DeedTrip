@@ -50,8 +50,10 @@ class Window : public QWidget {
     rich::Session session;
     rich::Finder finder;
     bool finderFailed = false;
-    QString localIp, autoIp;
-    void suggest();
+    QString localIp;
+    int rate = rich::DefaultRate, addressIndex = 0;
+    qint64 copiedUntil = 0;
+    void rateControl(QPainter &, double x, double y);
     rich::Game previous;
     QLineEdit *ip, *port, *input, *nick;
     QPixmap atlas, backdrop;

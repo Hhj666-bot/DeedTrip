@@ -6,7 +6,7 @@
 #include <QUuid>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkInterface>
+#include <QNetworkProxy>
 
 namespace rich {
 namespace {
@@ -60,6 +60,7 @@ QJsonObject snapshot(const Session &room) {
             {"deeds", deeds},
             {"round", g.round},
             {"limit", g.limit},
+            {"rate", g.interestRate},
             {"current", g.current},
             {"dice", g.dice},
             {"revision", g.revision},
@@ -104,6 +105,9 @@ bool restore(Session &room, const QJsonObject &o) {
     }
     g.round = o["round"].toInt();
     g.limit = o["limit"].toInt();
+    g.interestRate = o["rate"].toInt(-1);
+    if (!validRate(g.interestRate))
+        return false;
     g.revision = o["revision"].toInt();
     g.dice = o["dice"].toInt();
     if (g.dice < 0 || g.dice > 6 || g.round < 1)
@@ -123,6 +127,8 @@ bool restore(Session &room, const QJsonObject &o) {
 } // namespace
 
 Session::Session(QObject *parent, int graceMs) : QObject(parent), grace(graceMs) {
+    server.setProxy(QNetworkProxy::NoProxy);
+    beacon.setProxy(QNetworkProxy::NoProxy);
     elapsed.start();
     retry.setSingleShot(true);
     connect(&retry, &QTimer::timeout, this, &Session::dial);
@@ -135,8 +141,12 @@ Session::Session(QObject *parent, int graceMs) : QObject(parent), grace(graceMs)
             reconnect();
             return;
         }
+        const bool connected = !peers.isEmpty() && peers.first()->state() == QAbstractSocket::ConnectedState;
+        const auto endpoint = address;
         reset();
-        emit error("连接超时，请检查房主地址和端口");
+        emit error(connected ? endpoint + " 已连接，但房间未响应。请核对游戏端口和版本。"
+                             : "连接 " + endpoint +
+                                   " 超时。请检查房主防火墙及网络隔离，或改用允许设备互访的热点。");
     });
     connect(&bot, &QTimer::timeout, this, [this] {
         if (playing && game.players[game.current].bot)
@@ -188,13 +198,13 @@ void Session::reset() {
     address.clear();
 }
 
-void Session::local(Mode localMode, int people, int computers, int rounds, MapId map) {
+void Session::local(Mode localMode, int people, int computers, int rounds, MapId map, int rate) {
     if ((localMode != Shared && localMode != Solo) || (localMode == Solo && people != 1) || people < 1 ||
         people > MaxSeats || computers < 0 || computers > MaxSeats - people || people + computers < 2 ||
-        !validMap(int(map)))
+        !validMap(int(map)) || !validRate(rate))
         return;
     reset();
-    game = Game(map);
+    game = Game(map, rate);
     mode = localMode;
     game.limit = rounds;
     addedBots = computers;
@@ -205,11 +215,11 @@ void Session::local(Mode localMode, int people, int computers, int rounds, MapId
     start();
 }
 
-bool Session::host(quint16 port, int rounds, MapId map, QString name) {
-    if (!validMap(int(map)))
+bool Session::host(quint16 port, int rounds, MapId map, QString name, int rate) {
+    if (!validMap(int(map)) || !validRate(rate))
         return false;
     reset();
-    game = Game(map);
+    game = Game(map, rate);
     if (!server.listen(QHostAddress::AnyIPv4, port))
         return false;
     mode = Host;
@@ -217,25 +227,30 @@ bool Session::host(quint16 port, int rounds, MapId map, QString name) {
     game.limit = rounds;
 
     lan.clear();
-    for (const auto &entry : lanAddresses())
+    targets = {QHostAddress::Broadcast, QHostAddress::LocalHost};
+    const auto preferred = ownAddress();
+    if (!preferred.isEmpty())
+        lan << preferred;
+    for (const auto &entry : lanAddresses()) {
         if (!lan.contains(entry.ip().toString()))
             lan << entry.ip().toString();
-    address =
-        (lan.isEmpty() ? "127.0.0.1" : lan.join(" / ")) + "   ·   " + QString::number(server.serverPort());
+        if (!entry.broadcast().isNull() && !targets.contains(entry.broadcast()))
+            targets << entry.broadcast();
+    }
+    if (lan.isEmpty())
+        lan << "127.0.0.1";
+    address = lan.join(" / ") + "   ·   " + QString::number(server.serverPort());
     room = QString::number(QRandomGenerator::global()->generate64(), 16);
-    // Every network's broadcast address, plus this computer for a second window on the same machine.
-    targets = {QHostAddress::Broadcast, QHostAddress::LocalHost};
-    for (const auto &face : QNetworkInterface::allInterfaces())
-        if (face.flags().testFlags(QNetworkInterface::IsUp | QNetworkInterface::IsRunning |
-                                   QNetworkInterface::CanBroadcast) &&
-            !face.flags().testFlag(QNetworkInterface::IsLoopBack))
-            for (const auto &entry : face.addressEntries())
-                if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol && !entry.broadcast().isNull() &&
-                    !targets.contains(entry.broadcast()))
-                    targets << entry.broadcast();
     pulse.start(500);
     rebuildLobby();
     return true;
+}
+
+QStringList Session::endpoints() const {
+    QStringList result;
+    for (const auto &ip : lan)
+        result << ip + ":" + QString::number(server.serverPort());
+    return result;
 }
 
 void Session::setBots(int count) {
@@ -245,11 +260,18 @@ void Session::setBots(int count) {
     rebuildLobby();
 }
 
+void Session::setRate(int rate) {
+    if (mode != Host || playing || !validRate(rate))
+        return;
+    game.interestRate = rate;
+    refresh();
+}
+
 void Session::setMap(MapId id) {
     if (mode != Host || playing || !validMap(int(id)))
         return;
     int rounds = game.limit;
-    game = Game(id);
+    game = Game(id, game.interestRate);
     game.limit = rounds;
     rebuildLobby();
 }
@@ -274,8 +296,8 @@ void Session::advertise() {
     if (!open && !advertised)
         return;
     const auto packet =
-        announcement(room, nickname, lan, server.serverPort(), int(game.players.size()), game.limit,
-                     game.map().id, addedBots, playing, available(), int(due.size()), !open);
+        announcement(room, nickname, server.serverPort(), int(game.players.size()), game.limit, game.map().id,
+                     addedBots, playing, available(), int(due.size()), !open, game.interestRate);
     for (const auto &target : std::as_const(targets))
         beacon.writeDatagram(packet, target, DiscoveryPort);
     advertised = open;
@@ -290,7 +312,7 @@ void Session::join(const QString &ip, quint16 port, QString name) {
     mode = Guest;
     nickname = name;
     seat = -1;
-    address = ip + "   ·   " + QString::number(port);
+    address = ip + ":" + QString::number(port);
     hostIp = ip;
     hostPort = port;
     pulse.start(500);
@@ -299,6 +321,7 @@ void Session::join(const QString &ip, quint16 port, QString name) {
 
 void Session::dial() {
     auto *s = new QTcpSocket(this);
+    s->setProxy(QNetworkProxy::NoProxy);
     peers.append(s);
     watch(s);
     timeout.start(reconnecting ? 3000 : 6500);
@@ -402,9 +425,25 @@ void Session::drop(QTcpSocket *s) {
             reconnect();
             return;
         }
-        bool waiting = seat < 0;
+        QString message = "与房主的连接已断开";
+        if (seat < 0) {
+            switch (s->error()) {
+            case QAbstractSocket::ConnectionRefusedError:
+                message = address + " 拒绝连接。请确认房间已创建，并核对房主地址和端口。";
+                break;
+            case QAbstractSocket::NetworkError:
+            case QAbstractSocket::SocketTimeoutError:
+                message = "无法连通 " + address + "。请检查网络隔离、防火墙或代理，或尝试同一热点。";
+                break;
+            case QAbstractSocket::RemoteHostClosedError:
+                message = address + " 已关闭连接。请核对房间状态和双方版本。";
+                break;
+            default:
+                message = address + " 连接失败，" + s->errorString();
+            }
+        }
         reset();
-        emit error(waiting ? "无法加入，请检查地址、端口和房间状态" : "与房主的连接已断开");
+        emit error(message);
         return;
     }
     activity.remove(s);
@@ -538,6 +577,11 @@ void Session::receive(QTcpSocket *s, const QJsonObject &o) {
             sendFrame(s, {{"pong", true}});
             return;
         }
+        if (o.contains("hello") && o["hello"].toInt() != Protocol) {
+            reset();
+            emit error("游戏版本不兼容，请双方使用相同版本的 DeedTrip。");
+            return;
+        }
         if (o["hello"].toInt() == Protocol && timeout.isActive()) {
             QString incoming = o["room"].toString();
             if (reconnecting && previousRoom != incoming) {
@@ -614,13 +658,13 @@ void Session::start() {
         peers.removeAll(nullptr);
         playing = false;
         int rounds = game.limit;
-        game = Game(game.map().id);
+        game = Game(game.map().id, game.interestRate);
         game.limit = rounds;
         rebuildLobby();
         if (game.players.size() < 2)
             return;
     }
-    Game fresh(game.map().id);
+    Game fresh(game.map().id, game.interestRate);
     fresh.limit = game.limit;
     for (auto &p : game.players)
         fresh.players.push_back({p.name, p.bot});

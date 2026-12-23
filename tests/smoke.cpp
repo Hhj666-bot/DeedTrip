@@ -25,8 +25,9 @@ int main(int argc, char **argv) {
         QTest::qWait(45);
     };
     save("home");
+    click(523, 678);
     click(426, 456); // 人机对战 mode card
-    if (!room->playing || room->mode != rich::Session::Solo)
+    if (!room->playing || room->mode != rich::Session::Solo || room->game.interestRate != 4)
         return 1;
     click(947, 32); // 电脑快进 switch
     if (!room->fast)
@@ -66,6 +67,9 @@ int main(int argc, char **argv) {
     if (!other.host(0, 20))
         return 11;
     click(894, 452); // 局域网 mode card
+    auto *address = w.findChild<QLineEdit *>("hostAddress");
+    if (!address->text().isEmpty())
+        return 34;
     w.findChild<QLineEdit *>("nickname")->setText("小满");
     QTest::qWait(1300);
     save("lan");
@@ -76,6 +80,12 @@ int main(int argc, char **argv) {
         return 20;
     save("joined");
     click(1246, 32); // 返回主页
+    click(894, 452);
+    address->setText("127.0.0.1:" + other.address.section(' ', -1));
+    click(810, 470);
+    if (!QTest::qWaitFor([&] { return room->mode == rich::Session::Guest && room->seat == 1; }, 3000))
+        return 35;
+    click(1246, 32);
     other.reset();
     click(894, 452);
     QTcpServer probe;
@@ -90,13 +100,14 @@ int main(int argc, char **argv) {
     if (room->game.players.empty() || room->game.players[0].name != "小满")
         return 21;
     save("lobby");
+    click(610, 506);
     if (room->mode != rich::Session::Host)
         return 5;
     click(890, 507);
     click(890, 507);
     click(831, 575);
     save("bots");
-    if (room->bots() != 2 || room->game.size() != 52)
+    if (room->bots() != 2 || room->game.size() != 52 || room->game.interestRate != 5)
         return 13;
     click(770, 507);
     click(640, 649);
@@ -107,8 +118,9 @@ int main(int argc, char **argv) {
     click(671, 570); // Eight players, large board
     save("home8");
     click(660, 452);
+    click(610, 580);
     click(660, 634);
-    if (room->game.players.size() != 8 || room->game.size() != 52)
+    if (room->game.players.size() != 8 || room->game.size() != 52 || room->game.interestRate != 6)
         return 15;
     save("eight");
     const auto initial = room->game;

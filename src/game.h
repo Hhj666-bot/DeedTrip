@@ -6,9 +6,9 @@
 
 namespace rich {
 constexpr int MaxSeats = 8;
-constexpr int LoanLimit = 1000, LoanStep = 100, InterestPercent = 10;
-constexpr int interest(int principal) {
-    return principal * InterestPercent / 100;
+constexpr int LoanLimit = 1000, LoanStep = 100, DefaultRate = 3, MaxRate = 10;
+constexpr bool validRate(int rate) {
+    return rate >= 0 && rate <= MaxRate;
 }
 enum class MapId { Small, Medium, Large };
 inline bool validMap(int id) {
@@ -60,7 +60,10 @@ enum class Action { Roll, Invest, End, Borrow, Repay };
 struct Game {
     std::vector<Player> players;
     std::vector<Deed> deeds;
-    Game(MapId id = MapId::Medium) : deeds(layout(id).size()), mapId(id) {}
+    Game(MapId id = MapId::Medium, int rate = DefaultRate)
+        : deeds(layout(id).size()), interestRate(rate), mapId(id) {}
+    int interestRate;
+    int interest(int principal) const { return principal * interestRate / 100; }
     const Board &map() const { return layout(mapId); }
     int size() const { return int(deeds.size()); }
     int current = 0, round = 1, limit = 20, dice = 0, revision = 0;

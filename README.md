@@ -44,13 +44,13 @@ Try eight players on Coastal Loop for frequent encounters, or play 40 rounds on 
 
 ## Play over a LAN
 
-Everyone should use the same version. v2.3.0 synchronizes bank loans and cannot join rooms from v2.2.0 or earlier.
+Use the same version on every PC. v2.4.0 synchronizes the loan rate and cannot join earlier rooms.
 
 ### Host or join a room
 
 1. **Host** — Open 局域网, enter a nickname (我的昵称), choose a round limit, and click **Create room** (创建房间). The default game port is TCP 3002. You can change it if it's already in use.
 2. **Guests** — Open 局域网, enter a nickname, find the host under **Nearby rooms** (附近的房间), and click **Join** (加入). You can also enter the host's IPv4 address and port manually.
-3. **In the lobby** — The host chooses the map and uses **−** and **+** to adjust the number of bots. Each bot takes one seat. If the room is full, remove a bot to make room for a friend. Everyone sees the updated map and seating list.
+3. **In the lobby** — Only the host can adjust the loan rate, map and bot count. Guests see changes immediately. Each bot takes one seat. If the room is full, remove a bot to make room for a friend.
 4. **Start** — The host can click 开始对局 as soon as there are at least two players, including bots. Two humans can play on their own, or the host can play with up to seven bots.
 
 Nicknames can be up to six characters long. Leave yours blank to use a seat name such as 玩家 1. The game adds a number to distinguish duplicate names. Open **Chat** (聊天) at the top to send messages. After the game, the host can start a rematch with 再来一局.
@@ -66,9 +66,9 @@ Nicknames can be up to six characters long. Leave yours blank to use a seat name
 
 ### If you can't find a room
 
-- Check that everyone is on the same LAN and game version. The host can see the address and port in the lobby.
-- Discovery uses UDP 3003. If the network blocks broadcasts, enter the host's IPv4 address and TCP port manually. Use `127.0.0.1` for multiple clients on one PC.
-- If a direct connection fails, check that the room is open and the port matches. Check the host's firewall settings for private networks and the router's client isolation settings. A game in progress disappears from the list when there are no seats to take over or reclaim.
+- Discovery uses UDP 3003. Broadcasts may stay within one subnet, even on a shared campus network. A running game disappears when there are no seats to take over or reclaim.
+- In the lobby the host can switch adapters (切换网卡) and copy the address (复制地址). Paste the full `IPv4:port` into the guest's address field and click 加入. Only use `127.0.0.1` for multiple windows on one PC.
+- If refused, check the room and port. If the connection times out, check the host's firewall permissions and whether the network allows devices to communicate. Try a trusted hotspot that allows peer connections. Direct joins still require TCP connectivity.
 - Use a trusted LAN. Rooms have no password and connections are unencrypted. Keep the game ports off the public internet.
 
 ## Rules
@@ -88,7 +88,8 @@ Click a space to see its deed and rent schedule. A small piece marks the owner, 
 Click **Bank** (银行) at the top or press **L**. Choose an amount in **$100 increments** and click **Borrow** (借入) or **Repay** (还款). Each player can owe up to **$1,000**. Borrowing and repaying leave your turn and die roll intact.
 
 - Borrow on your turn, including while deciding whether to buy or upgrade. You can repay early as long as you keep at least $1. In solo and LAN games, you can also repay during another player's turn. On a shared PC, only the current player controls their account.
-- At the end of every round, including the last, the bank charges **10% simple interest** on the remaining principal. Skipping a turn does not waive interest. Borrow $500 and repay $200 before the round ends, and you pay $30 that round. Interest payments do not reduce the principal.
+- Set **贷款利率** before play in any mode, from **0% to 10%** in steps of one percentage point. The default is **3% per round**. Only the LAN host can change it. The rate stays fixed during the game and carries over to a rematch.
+- At the end of each round, including skipped turns and the final round, the bank charges simple interest on the unpaid balance. Borrow $500 and repay $200 before the round ends and you pay $9 at the default rate. Interest payments do not reduce principal.
 - If the charge uses up your cash, you go bankrupt. The bank never automatically borrows to cover a payment. Bots may borrow $100 to complete a country set and repay when they have spare cash.
 
 ### Controls
