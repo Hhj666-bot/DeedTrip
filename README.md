@@ -32,6 +32,18 @@ Grayed-out choices would put the total outside the 2–8 player range. Changing 
 
 Pick a map and round limit, then click **Start game** (开始对局). Take turns in seat order. Bots play automatically. Use 电脑快进 at the top to speed up their turns. After the game, choose **Play again** (再来一局) to reuse the same settings.
 
+## Bot difficulty
+
+Choose **电脑难度** on the home screen for Solo or in the Shared PC setup. In a LAN lobby, the host sets the difficulty on each bot's row. Mix levels freely. Each bot defaults to **Medium**, including temporary replacements for disconnected guests. All levels use the same die, starting cash and bank rules.
+
+| Level | Decisions |
+| --- | --- |
+| Easy (低) | Favors inexpensive deeds, keeps a large cash reserve, upgrades a city at most once and only responds to trades. |
+| Medium (中) | Keeps cash for expenses but spends more on upgrades, premium cities and completing a country. May borrow to finish a set. Bids for cities, airports and utilities. |
+| Hard (高) | Estimates opponents' landing chances over the next two rolls. Weighs extra rent across affected deeds against financing costs. Considers the other player's gains in trades and tries to preserve valuable sets during bankruptcy protection. |
+
+From round 3, a bot may offer cash for a deed at the start of your turn. Press **T** to review it. Play continues without a pop-up. Each buyer and each recipient must wait four rounds between bot offers. Bots skip the final round and wait while any trade is pending.
+
 ## Choose a map
 
 | Map | Spaces | Suggested players | Route |
@@ -44,13 +56,13 @@ Try eight players on Coastal Loop for frequent encounters, or play 40 rounds on 
 
 ## Play over a LAN
 
-Use **v2.5.0** on every PC. This version synchronizes trades and bankruptcy protection and cannot join rooms hosted by earlier versions.
+Use the same build on every PC. This source tree targets **v2.6.0** and synchronizes individual bot levels. Its rooms are incompatible with v2.5.0 and earlier. The download link above points to the latest published release.
 
 ### Host or join a room
 
 1. **Host** — Open 局域网, enter a nickname (我的昵称), choose a round limit, and click **Create room** (创建房间). The default game port is TCP 3002. You can change it if it's already in use.
 2. **Guests** — Open 局域网, enter a nickname, find the host under **Nearby rooms** (附近的房间), and click **Join** (加入). You can also enter the host's IPv4 address and port manually.
-3. **In the lobby** — Only the host can adjust starting cash, the loan rate, map and bot count. Guests see changes immediately. Each bot takes one seat. If the room is full, remove a bot to make room for a friend.
+3. **In the lobby** — Only the host can adjust starting cash, the loan rate, map, bot count and difficulty. Guests see changes immediately. Each bot takes one seat. If the room is full, remove a bot to make room for a friend.
 4. **Start** — The host can click 开始对局 as soon as there are at least two players, including bots. Two humans can play on their own, or the host can play with up to seven bots.
 
 Nicknames can be up to six characters long. Leave yours blank to use a seat name such as 玩家 1. The game adds a number to distinguish duplicate names. Open **Chat** (聊天) at the top to send messages. After the game, the host can start a rematch with 再来一局.
@@ -93,7 +105,7 @@ Click **Bank** (银行) at the top or press **L**. Choose an amount in **$100 in
 
 ### Trade with another player
 
-Press **T** or click **交易** at any time. Choose a recipient, enter the cash each side will pay, and select one or more deeds on either side. On a shared PC, first select the human making the offer. The recipient opens the highlighted trade button and can only accept or reject the exact offer. Bots consider available cash, interest, property values, and country bonuses.
+Press **T** or click **交易** at any time. Choose a recipient, enter the cash each side will pay, and select one or more deeds on either side. On a shared PC, first select the human making the offer. The recipient opens the highlighted trade button and can only accept or reject the exact offer. Bot decisions depend on the selected difficulty.
 
 Offers do not stop play. A new offer replaces your previous unanswered offer. If either party's cash, debt, or properties change, or a player disconnects, their pending offers expire. Transferred properties keep their upgrades. Country bonuses update immediately.
 
@@ -131,15 +143,19 @@ The script builds the game, runs the tests, deploys to `dist/`, and creates the 
 ```powershell
 ctest --test-dir build --output-on-failure
 ./build/game_tests.exe --full-grace
+./build/bot_tests.exe --holdout
 ```
 
-The standard suite shortens the reconnect window. Use `--full-grace` to test the full 60 seconds as well. Tests cover 630 simulated games across all three maps and player counts from 2 to 8, local TCP games, UDP discovery, reconnects, competing seat requests, and UI interactions. Window screenshots are saved in `build/`.
+The standard suite shortens the reconnect window. Use `--full-grace` to test the full 60 seconds as well. Tests cover 630 simulated games across all three maps and player counts from 2 to 8, local TCP games, UDP discovery, reconnects, competing seat requests, and UI interactions. The bot suite adds 189 games across lobby settings and 3,600 games with all three levels rotating through the seats on identical per-seat dice sequences. Ties split the win. Window screenshots are saved in `build/`.
+
+Use `--holdout` for 10,800 games with a separate set of dice sequences. With default cash and interest, adjacent bot levels must finish at least 10 percentage points apart overall and 5 points apart within each round limit. These simulations exclude human trades.
 
 | File | Responsibility |
 | --- | --- |
 | `src/board.cpp` | Routes, cities, prices, and rent schedules |
-| `src/game.*` | Dice, actions, bot strategy, and scoring |
-| `src/trade.cpp`, `src/tradeui.cpp` | Offers, settlement, bot valuation and property sales |
+| `src/game.*` | Dice, actions and scoring |
+| `src/bot.cpp`, `tests/bots.cpp` | Bot decisions, trade valuation and simulated matches |
+| `src/trade.cpp`, `src/tradeui.cpp` | Offers, settlement and property sales |
 | `src/session.*` | Host decisions, seats, state synchronization, reconnects, and takeovers |
 | `src/finder.*` | LAN broadcasts and room discovery |
 | `src/art.*`, `src/window.*` | Drawing, animation, and interaction |

@@ -266,6 +266,146 @@ template <class F> bool until(F f, int limit = 3000) {
     }
     return f();
 }
+void botDecisions() {
+    using enum Difficulty;
+    auto g = fresh();
+    auto &p = g.players[0];
+    p.bot = true;
+    g.phase = Phase::Decide;
+    p.difficulty = Easy;
+    p.position = 1;
+    CHECK(g.strategy() == Action::Invest);
+    p.position = 5;
+    CHECK(g.strategy() == Action::End);
+    p.difficulty = Medium;
+    CHECK(g.strategy() == Action::Invest);
+    p.cash = 500;
+    CHECK(g.strategy() == Action::End);
+    p.difficulty = Hard;
+    CHECK(g.strategy() == Action::Invest);
+    p.cash = 475;
+    p.position = 39;
+    p.difficulty = Easy;
+    CHECK(g.strategy() == Action::End);
+    p.difficulty = Medium;
+    CHECK(g.strategy() == Action::Invest);
+    p.cash = 350;
+    CHECK(g.strategy() == Action::End);
+    p.position = 5;
+    p.cash = 150;
+    g.players[1].position = 10;
+    g.deeds[15] = {0, 0};
+    p.difficulty = Hard;
+    CHECK(g.strategy() == Action::Borrow);
+    g.interestRate = 10;
+    CHECK(g.strategy() == Action::End);
+    g.interestRate = 3;
+    g.limit = 1;
+    CHECK(g.strategy() == Action::Borrow); // Another player can still reach the existing airport.
+    g.players[1].position = 16;
+    CHECK(g.strategy() == Action::End);
+    g.players[1].position = 2;
+    CHECK(g.strategy() == Action::Borrow);
+    g.deeds[15] = {};
+    g.limit = 20;
+    g.phase = Phase::Rescue;
+    p.principal = LoanLimit;
+    p.cash = -10;
+    for (int pos : {1, 3, 6, 8})
+        g.deeds[pos] = {0, 0};
+    CHECK(g.strategy() == Action::AutoSell && g.act(0, g.strategy(), rng));
+    CHECK(g.deeds[8].owner == -1 && g.citySet(1).complete());
+
+    for (auto difficulty : {Easy, Medium, Hard}) {
+        auto match = fresh();
+        match.players[1].bot = true;
+        match.players[1].difficulty = difficulty;
+        match.deeds[34] = {1, 0};
+        match.deeds[37] = {1, 0};
+        match.deeds[39] = {0, 0};
+        CHECK(!match.requestTrade(1));
+        match.round = 3;
+        if (difficulty == Easy) {
+            CHECK(!match.requestTrade(1));
+            CHECK(!match.propose({1, 0, {440, {}}, {0, {39}}, 1}));
+            CHECK(match.propose({0, 1, {320, {}}, {0, {34}}, 1}) && match.deeds[34].owner == 0);
+            continue;
+        }
+        CHECK(match.requestTrade(1) && match.trades.size() == 1 && match.trades.front().from == 1);
+        CHECK(!match.answer(1, 1, true) && match.answer(0, 1, false));
+        match.round = 6;
+        CHECK(!match.requestTrade(2));
+        match.round = 7;
+        CHECK(match.requestTrade(2) && match.answer(0, 2, true));
+        CHECK(match.players[0].cash == 1440 && match.citySet(39).complete());
+    }
+
+    // A premium for a second airport cannot pay off with two turns left and nobody nearby.
+    auto late = fresh();
+    late.players[1].bot = true;
+    late.players[1].difficulty = Hard;
+    late.players[0].position = 20;
+    late.deeds[5] = {0, 0};
+    late.deeds[15] = {1, 0};
+    late.round = late.limit - 1;
+    CHECK(!late.requestTrade(1));
+    late.players[1].difficulty = Medium;
+    CHECK(late.requestTrade(1) && late.answer(0, 1, false));
+    ++late.round;
+    late.players[0].nextOfferRound = late.players[1].nextOfferRound = 0;
+    CHECK(!late.requestTrade(2));
+
+    // A second bidder cannot bypass the human's cooldown, even after a rejection.
+    auto busy = fresh();
+    busy.round = 3;
+    busy.players[1].bot = true;
+    busy.players.push_back({"c", true});
+    for (int i = 0; i < 3; ++i)
+        busy.deeds[5 + i * 10] = {i, 0};
+    CHECK(busy.requestTrade(1) && busy.answer(0, 1, false));
+    busy.round = 6;
+    CHECK(!busy.requestTrade(2));
+    busy.round = 7;
+    CHECK(busy.requestTrade(2));
+    CHECK(busy.act(0, Action::Borrow, rng) && busy.trades.empty());
+}
+void botNetwork() {
+    using enum Difficulty;
+    Session host, guest;
+    CHECK(host.host(0, 20));
+    host.setBots(3);
+    host.setDifficulty(0, Easy);
+    host.setDifficulty(2, Hard);
+    host.setDifficulty(1, Difficulty(7));
+    host.setMap(MapId::Small);
+    guest.join("127.0.0.1", host.address.section(' ', -1).toUShort());
+    CHECK(until([&] { return guest.seat == 1; }));
+    guest.setDifficulty(0, Hard);
+    CHECK(guest.game.players[2].difficulty == Easy && guest.game.players[3].difficulty == Medium &&
+          guest.game.players[4].difficulty == Hard);
+    host.setDifficulty(1, Hard);
+    CHECK(until([&] { return guest.game.players[3].difficulty == Hard; }));
+    host.setMap(MapId::Medium);
+    host.start();
+    host.setDifficulty(1, Easy);
+    CHECK(until([&] { return guest.playing && guest.game.players[3].difficulty == Hard; }));
+    host.game.round = 4;
+    host.game.phase = Phase::End;
+    host.game.deeds[34] = {3, 0};
+    host.game.deeds[37] = {3, 0};
+    host.game.deeds[39] = {1, 0};
+    host.play(Action::End);
+    CHECK(until([&] { return guest.game.trades.size() == 1; }));
+    auto bid = guest.game.trades.front();
+    CHECK(bid.from == 3 && bid.to == 1 && guest.myTurn());
+    guest.answer(1, bid.id, true);
+    CHECK(until([&] { return guest.game.deeds[39].owner == 3 && guest.game.trades.isEmpty(); }));
+    host.start();
+    CHECK(until([&] {
+        return guest.game.round == 1 && guest.game.players[2].difficulty == Easy &&
+               guest.game.players[3].difficulty == Hard;
+    }));
+}
 void trading() {
     auto g = fresh();
     g.players.push_back({"third"});
@@ -600,6 +740,7 @@ void takeover() {
     original.join("127.0.0.1", port, "小明");
     CHECK(until([&] { return original.seat == 1; }));
     host.setBots(1);
+    host.setDifficulty(0, Difficulty::Hard);
     host.start();
     host.game.players[1].cash = 739;
     host.game.players[1].principal = 200;
@@ -621,6 +762,8 @@ void takeover() {
     original.reset();
     CHECK(until([&] { return fresh.reserved(1); }));
     CHECK(until([&] { return fresh.available() == 2; }));
+    CHECK(fresh.game.players[1].difficulty == Difficulty::Medium &&
+          fresh.game.players[2].difficulty == Difficulty::Hard);
     rival.join("127.0.0.1", port, "小月");
     CHECK(until([&] { return rival.choosing; }));
     fresh.take(1);
@@ -634,6 +777,7 @@ void takeover() {
     CHECK(lost.choosing && !lost.myTurn());
     lost.take(2);
     CHECK(until([&] { return lost.seat == 2 && host.bots() == 0 && !host.available(); }));
+    CHECK(lost.game.players[2].difficulty == Difficulty::Medium);
     CHECK(won.game.map().id == MapId::Large && won.game.deeds[45].owner == 1);
     CHECK(won.game.rent(51) == 780 && lost.game.rent(51) == host.game.rent(51));
     won.play(Action::Roll);
@@ -707,6 +851,8 @@ int main(int argc, char **argv) {
     rules();
     countrySets();
     loans();
+    botDecisions();
+    botNetwork();
     trading();
     rescue();
     tradeNetwork();

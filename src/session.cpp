@@ -75,8 +75,8 @@ QJsonObject snapshot(const Session &room) {
     for (const auto &t : g.trades)
         trades.append(packTrade(t));
     for (auto &p : g.players)
-        people.append(
-            QJsonArray{p.name, p.bot, p.cash, p.position, p.skip, p.principal, p.assetVersion, p.out});
+        people.append(QJsonArray{p.name, p.bot, p.cash, p.position, p.skip, p.principal, p.assetVersion,
+                                 p.out, int(p.difficulty)});
     for (auto &d : g.deeds)
         deeds.append(QJsonArray{d.owner, d.level});
     return {{"protocol", Protocol},
@@ -114,12 +114,13 @@ bool restore(Session &room, const QJsonObject &o) {
         return false;
     for (auto entry : people) {
         auto a = entry.toArray();
-        if (a.size() != 8)
+        if (a.size() != 9 || !validDifficulty(a[8].toInt(-1)))
             return false;
         Player p{a[0].toString().left(12), a[1].toBool(), a[2].toInt(-1), a[3].toInt(-1), a[4].toBool()};
         p.principal = a[5].toInt(-1);
         p.assetVersion = a[6].toInt();
         p.out = a[7].toBool();
+        p.difficulty = Difficulty(a[8].toInt());
         if (p.position < 0 || p.position >= g.size() || p.cash < -10000 ||
             (p.cash < 0 && phase != int(Phase::Rescue)) || p.cash > 100000000 || p.principal < 0 ||
             p.principal > LoanLimit || p.principal % LoanStep || (p.out && (p.cash || p.principal)))
@@ -212,6 +213,7 @@ bool Session::myTurn() const {
 void Session::reset() {
     mode = Idle;
     addedBots = 0;
+    hostLevels.clear();
     bot.stop();
     timeout.stop();
     server.close();
@@ -237,7 +239,8 @@ void Session::reset() {
     address.clear();
 }
 
-void Session::local(Mode localMode, int people, int computers, int rounds, MapId map, int rate, int cash) {
+void Session::local(Mode localMode, int people, int computers, int rounds, MapId map, int rate, int cash,
+                    const std::vector<Difficulty> &levels) {
     if ((localMode != Shared && localMode != Solo) || (localMode == Solo && people != 1) || people < 1 ||
         people > MaxSeats || computers < 0 || computers > MaxSeats - people || people + computers < 2 ||
         !validMap(int(map)) || !validRate(rate) || !validCash(cash))
@@ -249,8 +252,11 @@ void Session::local(Mode localMode, int people, int computers, int rounds, MapId
     addedBots = computers;
     for (int i = 0; i < people; ++i)
         game.players.push_back({mode == Solo ? QString("我") : label(i)});
-    for (int i = 0; i < computers; ++i)
+    for (int i = 0; i < computers; ++i) {
         game.players.push_back({QString("电脑 %1").arg(i + 1), true});
+        if (i < int(levels.size()) && validDifficulty(int(levels[i])))
+            game.players.back().difficulty = levels[i];
+    }
     start();
 }
 
@@ -296,7 +302,16 @@ void Session::setBots(int count) {
     if (mode != Host || playing || count < 0 || count > MaxSeats - 1 - peers.size())
         return;
     addedBots = count;
+    hostLevels.resize(count, Difficulty::Medium);
     rebuildLobby();
+}
+
+void Session::setDifficulty(int botIndex, Difficulty difficulty) {
+    if (mode != Host || playing || botIndex < 0 || botIndex >= addedBots || !validDifficulty(int(difficulty)))
+        return;
+    hostLevels[botIndex] = difficulty;
+    game.players[humans() + botIndex].difficulty = difficulty;
+    refresh();
 }
 
 void Session::setCash(int cash) {
@@ -329,8 +344,10 @@ void Session::rebuildLobby() {
         const int i = int(game.players.size());
         game.players.push_back({displayName(game, i, s->property("nickname").toString())});
     }
-    for (int i = 1; i <= addedBots; ++i)
+    for (int i = 1; i <= addedBots; ++i) {
         game.players.push_back({QString("电脑 %1").arg(i), true});
+        game.players.back().difficulty = hostLevels[i - 1];
+    }
     if (!announce.isActive())
         announce.start(1000);
     refresh();
@@ -423,6 +440,7 @@ void Session::tick() {
             due.remove(id);
             tickets.remove(id);
             game.players[id].bot = true;
+            game.players[id].difficulty = Difficulty::Medium;
             game.record(game.players[id].name + "  重连超时，电脑接管");
             changed = true;
         }
@@ -544,6 +562,7 @@ void Session::assign(QTcpSocket *s, int id) {
         if (game.current == id)
             bot.stop();
         p.bot = false;
+        p.difficulty = Difficulty::Medium;
     } else
         game.record(p.name + "  已重新连接");
     s->setProperty("nickname", p.name);
@@ -707,6 +726,10 @@ void Session::start() {
     if (mode == Host && playing) {
         // Compact occupied seats only between games. Keep unclaimed, host-added bots.
         QHash<int, QString> compact;
+        hostLevels.clear();
+        for (int i = 1; i < int(game.players.size()); ++i)
+            if (planned.contains(i))
+                hostLevels.push_back(game.players[i].difficulty);
         for (int i = 0; i < peers.size(); ++i)
             if (peers[i])
                 compact.insert(int(compact.size()) + 1, tickets.value(i + 1));
@@ -723,8 +746,10 @@ void Session::start() {
     }
     Game fresh(game.map().id, game.interestRate, game.startingCash);
     fresh.limit = game.limit;
-    for (auto &p : game.players)
+    for (auto &p : game.players) {
         fresh.players.push_back({p.name, p.bot, fresh.startingCash});
+        fresh.players.back().difficulty = p.difficulty;
+    }
     game = std::move(fresh);
     playing = game.players.size() >= 2;
     planned.clear();
@@ -750,8 +775,13 @@ void Session::play(Action action, int amount) {
 }
 
 void Session::advance(int actor, Action action, int amount) {
-    if (game.act(actor, action, random, amount))
+    const auto previous = game.phase;
+    if (game.act(actor, action, random, amount)) {
+        if (game.phase == Phase::Roll && previous != Phase::Roll && !reserved(game.current) &&
+            game.requestTrade(nextTrade))
+            ++nextTrade;
         refresh();
+    }
 }
 
 void Session::submit(Trade t) {
@@ -762,7 +792,7 @@ void Session::submit(Trade t) {
 
 void Session::propose(Trade t) {
     if (!playing || reconnecting || choosing || (mode != Shared && t.from != seat) || !game.validTrade(t) ||
-        reserved(t.to))
+        game.players[t.from].bot || reserved(t.to))
         return;
     if (mode == Guest)
         sendFrame(peers.first(), {{"proposal", packTrade(t)},

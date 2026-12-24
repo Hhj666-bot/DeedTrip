@@ -26,7 +26,7 @@ class Window : public QWidget {
 
   private:
     enum class Page { Main, SharedSetup, Lan, Lobby, Connecting, Choose, Match };
-    enum class Dialog { None, Rules, Leave, Tile, Error, History, Chat, Bank, Trade, Sell, Portfolio };
+    enum class Dialog { None, Rules, Leave, Tile, Error, History, Chat, Bank, Trade, Sell, Portfolio, Bots };
     using Callback = std::function<void()>;
     struct Hit {
         QRectF r;
@@ -86,6 +86,11 @@ class Window : public QWidget {
     QRectF seatRect(int seat) const;
     QPointF marker(int pos) const;
     int sharedHumans = 4, sharedBots = 0;
+    std::vector<rich::Difficulty> soloLevels =
+        std::vector<rich::Difficulty>(rich::MaxSeats - 1, rich::Difficulty::Medium);
+    std::vector<rich::Difficulty> sharedLevels = soloLevels;
+    void difficultyPanel(QPainter &);
+    void difficultyChoice(QPainter &, QRectF, rich::Difficulty, std::function<void(rich::Difficulty)>);
     int seats = 4, rounds = 20, selected = -1, offset = 0, readCount = 0;
     int bankAmount = rich::LoanStep;
     QString problem;

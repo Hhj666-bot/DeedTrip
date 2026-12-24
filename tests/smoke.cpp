@@ -25,10 +25,20 @@ int main(int argc, char **argv) {
         QTest::qWait(45);
     };
     save("home");
+    click(635, 678);
+    click(635, 390);
+    click(858, 484);
+    save("difficulty");
+    click(770, 564);
     click(523, 678);
     click(426, 456); // 人机对战 mode card
     if (!room->playing || room->mode != rich::Session::Solo || room->game.interestRate != 4)
         return 1;
+    if (room->game.players[1].difficulty != rich::Difficulty::Easy ||
+        room->game.players[2].difficulty != rich::Difficulty::Medium ||
+        room->game.players[3].difficulty != rich::Difficulty::Hard)
+        return 41;
+    save("solo-levels");
     click(947, 32); // 电脑快进 switch
     if (!room->fast)
         return 8;
@@ -106,9 +116,13 @@ int main(int argc, char **argv) {
     click(895, 507);
     click(610, 648);
     click(610, 648);
+    click(888, 321);
+    click(545, 367);
     click(831, 575);
     save("bots");
-    if (room->bots() != 2 || room->game.size() != 52 || room->game.interestRate != 5)
+    if (room->bots() != 2 || room->game.size() != 52 || room->game.interestRate != 5 ||
+        room->game.players[1].difficulty != rich::Difficulty::Hard ||
+        room->game.players[2].difficulty != rich::Difficulty::Easy)
         return 13;
     click(510, 648);
     click(780, 649);
@@ -189,10 +203,17 @@ int main(int argc, char **argv) {
     if (room->playing)
         return 22;
     click(626, 408); // two computers in addition to two people
+    click(480, 630);
+    click(860, 414);
+    click(630, 463);
+    click(755, 543);
     save("shared-setup");
     click(660, 634);
     if (!room->playing || room->humans() != 2 || room->bots() != 2 || room->game.players.size() != 4)
         return 23;
+    if (room->game.players[2].difficulty != rich::Difficulty::Hard ||
+        room->game.players[3].difficulty != rich::Difficulty::Easy)
+        return 42;
     save("shared-mixed");
     QTest::keyClick(&w, Qt::Key_L);
     QTest::qWait(50);

@@ -41,6 +41,10 @@ struct Board {
     const Tile &operator[](int i) const { return tiles[i]; }
 };
 const Board &layout(MapId id);
+enum class Difficulty { Easy, Medium, Hard };
+constexpr bool validDifficulty(int value) {
+    return value >= int(Difficulty::Easy) && value <= int(Difficulty::Hard);
+}
 struct Player {
     QString name;
     bool bot = false;
@@ -50,6 +54,8 @@ struct Player {
     int principal = 0;
     int assetVersion = 0;
     bool out = false;
+    Difficulty difficulty = Difficulty::Medium;
+    int nextOfferRound = 0;
 };
 struct Bundle {
     int cash = 0;
@@ -101,11 +107,14 @@ struct Game {
     bool canInvest() const;
     bool canBank(int seat, Action action, int amount) const;
     Action strategy() const;
+    bool requestTrade(int id);
     void record(const QString &line);
     bool act(int seat, Action action, std::mt19937 &random, int amount = LoanStep);
 
   private:
     MapId mapId;
+    int liquidation(int seat) const;
+    bool acceptsTrade(const Game &after, int seat, int rival) const;
     void updateAssets(int seat);
     bool actImpl(int seat, Action action, std::mt19937 &random, int amount);
     void land(int roll, int event);

@@ -14,25 +14,6 @@ void transfer(Game &g, const Trade &t) {
         g.deeds[pos].owner = t.from;
 }
 
-// Compare the bot's entire portfolio, including bonuses gained or lost on other cities.
-int portfolio(const Game &g, int seat) {
-    int value = g.assets(seat);
-    for (int pos = 0; pos < g.size(); ++pos)
-        if (g.deeds[pos].owner == seat) {
-            const auto set = g.citySet(pos);
-            if (set.complete())
-                value += g.cost(pos) * set.bonusPercent() / 100;
-        }
-    return value;
-}
-bool botAccepts(const Game &g, const Trade &t) {
-    auto after = g;
-    transfer(after, t);
-    const auto &bot = after.players[t.to];
-    if (bot.cash < g.players[t.to].cash && bot.cash <= 50 + g.interest(bot.principal))
-        return false;
-    return portfolio(after, t.to) >= portfolio(g, t.to);
-}
 } // namespace
 
 bool Game::validTrade(const Trade &t) const {
@@ -50,7 +31,7 @@ bool Game::validTrade(const Trade &t) const {
         return true;
     };
     return phase != Phase::Finished && t.from != t.to && valid(t.from, t.give) && valid(t.to, t.want) &&
-           !players[t.from].bot &&
+           (!players[t.from].bot || (players[t.from].difficulty != Difficulty::Easy && !players[t.to].bot)) &&
            (t.give.cash != t.want.cash || !t.give.lots.empty() || !t.want.lots.empty());
 }
 
@@ -60,8 +41,11 @@ bool Game::propose(Trade t) {
         return false;
     trades.removeIf([&](const Trade &pending) { return pending.from == t.from; });
     trades.append(t);
-    if (players[t.to].bot)
-        return answer(t.to, t.id, botAccepts(*this, t));
+    if (players[t.to].bot) {
+        auto after = *this;
+        transfer(after, t);
+        return answer(t.to, t.id, acceptsTrade(after, t.to, t.from));
+    }
     record(players[t.from].name + "  向 " + players[t.to].name + " 发起交易");
     return true;
 }

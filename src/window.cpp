@@ -29,6 +29,14 @@ QString signedMoney(int n) {
 QString duration(int n) {
     return n ? QString("%1 轮").arg(n) : "不限轮数";
 }
+QString difficultyName(Difficulty level) {
+    return level == Difficulty::Easy ? "低" : level == Difficulty::Hard ? "高" : "中";
+}
+QString difficultySummary(const std::vector<Difficulty> &levels, int count) {
+    bool same = std::all_of(levels.begin(), levels.begin() + count,
+                            [&](Difficulty v) { return v == levels.front(); });
+    return "电脑难度  ·  " + (same ? difficultyName(levels.front()) : QString("混合"));
+}
 void rule(QPainter &p, double x, double y, double w) {
     p.setPen(QPen(edge, 1));
     p.drawLine(QPointF(x, y), QPointF(x + w, y));
@@ -893,7 +901,9 @@ void Window::start(QPainter &p) {
     };
     const Mode modes[] = {
         {"人机对战", QString("你与 %1 名电脑对手").arg(seats - 1), Play,
-         [this] { session.local(Session::Solo, 1, seats - 1, rounds, preferred, rate, startingCash); }},
+         [this] {
+             session.local(Session::Solo, 1, seats - 1, rounds, preferred, rate, startingCash, soloLevels);
+         }},
         {"同屏对战", "设置真人与电脑人数", Users,
          [this] {
              if (sharedHumans + sharedBots != seats) {
@@ -948,7 +958,53 @@ void Window::start(QPainter &p) {
     text(p, {318, 608, 44, 46}, "地图", 14, muted, 600, left);
     maps(p, {363, 605, 639, 52});
     rateControl(p, 318, 663);
+    button(p, {564, 663, 155, 32}, difficultySummary(soloLevels, seats - 1),
+           [this] { overlay(Dialog::Bots); });
     cashControl(p, 740, 663);
+}
+
+void Window::difficultyChoice(QPainter &p, QRectF track, Difficulty value,
+                              std::function<void(Difficulty)> select) {
+    const bool compact = track.height() < 36;
+    art::rect(p, track, 9, "#EDE5D3");
+    const double w = (track.width() - 6) / 3;
+    for (int i = 0; i < 3; ++i) {
+        const auto level = Difficulty(i);
+        QRectF cell(track.left() + 3 + i * w, track.top() + 3, w, track.height() - 6);
+        const bool on = value == level;
+        if (on || cell.contains(mouse))
+            art::rect(p, cell, 7, paper, on ? gold : edge, 1.3);
+        text(p, cell, difficultyName(level), compact ? 13 : 15, on ? QColor("#7A5208") : muted,
+             on ? 700 : 500);
+        hit(cell, [select, level] { select(level); });
+    }
+}
+
+void Window::difficultyPanel(QPainter &p) {
+    const bool shared = page == Page::SharedSetup;
+    const int count = shared ? sharedBots : seats - 1;
+    auto &levels = shared ? sharedLevels : soloLevels;
+    const double height = 260 + 48 * count, top = (820 - height) / 2;
+    card(p, {368, top, 584, height}, 22);
+    auto close = [this] { overlay(Dialog::None); };
+    text(p, {400, top + 20, 396, 40}, "电脑难度", 23, ink, 700, left);
+    link(p, {890, top + 20, 40, 40}, {}, close, Close);
+    const QString tips[] = {"低   偏爱低价地，最多升一级，只回应报价",
+                            "中   预留周转金，优先凑齐同国城市，主动报价",
+                            "高   预测两次掷骰的落点，权衡租金和利息，主动报价"};
+    for (int i = 0; i < 3; ++i)
+        text(p, {400, top + 66 + 24 * i, 506, 24}, tips[i], 14, muted, 500, left);
+    rule(p, 400, top + 151, 520);
+    for (int i = 0; i < count; ++i) {
+        const double y = top + 164 + i * 48;
+        token(p, (shared ? sharedHumans : 1) + i, {416, y + 19}, 22);
+        text(p, {440, y, 132, 38}, QString("电脑 %1").arg(i + 1), 16, ink, 600, left);
+        difficultyChoice(p, {579, y, 341, 38}, levels[i], [&levels, i](Difficulty d) { levels[i] = d; });
+    }
+    const double bottom = top + height - 70;
+    link(p, {396, bottom, 173, 44}, "全部恢复中档",
+         [&levels, count] { std::fill_n(levels.begin(), count, Difficulty::Medium); });
+    button(p, {584, bottom, 336, 46}, "完成", close, true);
 }
 
 void Window::cashControl(QPainter &p, double x, double y) {
@@ -1007,11 +1063,15 @@ void Window::sharedSetup(QPainter &p) {
     maps(p, {404, 506, 512, 52});
     rateControl(p, 404, 566);
     cashControl(p, 654, 566);
+    if (sharedBots)
+        button(p, {404, 609, 165, 52}, difficultySummary(sharedLevels, sharedBots),
+               [this] { overlay(Dialog::Bots); });
     button(
-        p, {404, 609, 512, 52}, "开始对局",
+        p, sharedBots ? QRectF(583, 609, 333, 52) : QRectF(404, 609, 512, 52), "开始对局",
         [this] {
             seats = sharedHumans + sharedBots;
-            session.local(Session::Shared, sharedHumans, sharedBots, rounds, preferred, rate, startingCash);
+            session.local(Session::Shared, sharedHumans, sharedBots, rounds, preferred, rate, startingCash,
+                          sharedLevels);
         },
         true, Play);
 }
@@ -1142,6 +1202,16 @@ void Window::lobby(QPainter &p) {
                  present ? ink : muted, present ? 600 : 400, left);
             if (!i)
                 text(p, {x + 181, y, 55, 38}, "房主", 13, goldDeep, 700, right);
+            if (present && session.game.players[i].bot) {
+                const auto level = session.game.players[i].difficulty;
+                if (host)
+                    difficultyChoice(p, {x + 119, y + 4, 125, 30}, level,
+                                     [this, index = i - session.humans()](Difficulty d) {
+                                         session.setDifficulty(index, d);
+                                     });
+                else
+                    text(p, {x + 137, y, 101, 38}, difficultyName(level) + "难度", 13, brand, 600, right);
+            }
         }
         if (host) {
             rateControl(p, 403, 492);
@@ -1186,7 +1256,8 @@ void Window::takeover(QPainter &p) {
         bool available = a.bot && !session.reserved(i);
         art::rect(p, r, 12, available && r.contains(mouse) ? QColor("#E7F2EE") : cream, edge);
         token(p, i, {427, y + 24}, 22);
-        text(p, {448, y + 2, 135, 24}, a.name, 15, ink, 700, left);
+        text(p, {448, y + 2, 125, 24},
+             a.name + (available ? " · " + difficultyName(a.difficulty) : QString()), 14, ink, 700, left);
         text(p, {448, y + 23, 132, 22}, g.map()[a.position].label(), 12, muted, 500, left);
         text(p, {577, y, 215, a.principal ? 25. : 49.},
              "现金 " + money(a.cash) + "   ·   净资产 " + money(g.assets(i)), 13, ink, 600, left);
@@ -1307,8 +1378,9 @@ void Window::players(QPainter &p) {
             tags << "我";
         if (session.reserved(i))
             tags << QString("重连 %1s").arg(session.remaining(i));
-        else if (session.online() && a.bot && !a.name.startsWith("电脑 "))
-            tags << "托管";
+        else if (a.bot)
+            tags << (session.online() && !a.name.startsWith("电脑 ") ? QString("托管")
+                                                                     : difficultyName(a.difficulty) + "难度");
         if (a.skip)
             tags << "暂停一轮";
         else if (a.out)
@@ -1773,6 +1845,8 @@ void Window::journal(QPainter &p, QRectF area, const QStringList &lines) {
 void Window::dialog(QPainter &p) {
     auto close = [this] { overlay(Dialog::None); };
     switch (popup) {
+    case Dialog::Bots:
+        return difficultyPanel(p);
     case Dialog::Trade:
         return tradePanel(p);
     case Dialog::Sell:

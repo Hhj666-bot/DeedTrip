@@ -32,7 +32,7 @@ class Session : public QObject {
     bool online() const { return mode == Host || mode == Guest; }
     bool myTurn() const;
     void local(Mode localMode, int people, int computers, int rounds, MapId map = MapId::Medium,
-               int rate = DefaultRate, int cash = DefaultCash);
+               int rate = DefaultRate, int cash = DefaultCash, const std::vector<Difficulty> &levels = {});
     bool host(quint16 port, int rounds, MapId map = MapId::Medium, QString name = {}, int rate = DefaultRate,
               int cash = DefaultCash);
     void setCash(int cash);
@@ -40,6 +40,7 @@ class Session : public QObject {
     void answer(int actor, int id, bool accept);
     void setRate(int rate);
     void setBots(int count);
+    void setDifficulty(int botIndex, Difficulty difficulty);
     void setMap(MapId map);
     int bots() const { return addedBots; }
     int humans() const { return int(game.players.size()) - addedBots; }
@@ -56,6 +57,7 @@ class Session : public QObject {
   private:
     std::mt19937 random{std::random_device{}()};
     int addedBots = 0; // Voluntary opponents occupy the last seats. Offline humans keep their seats.
+    std::vector<Difficulty> hostLevels;
     void rebuildLobby();
     QTcpServer server;
     QList<QTcpSocket *> peers;

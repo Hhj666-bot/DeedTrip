@@ -87,28 +87,6 @@ bool Game::canBank(int seat, Action action, int amount) const {
     return action == Action::Repay && amount <= p.principal && p.cash >= amount;
 }
 
-Action Game::strategy() const {
-    if (phase == Phase::Rescue)
-        return canBank(current, Action::Borrow, LoanStep) ? Action::Borrow : Action::AutoSell;
-    if (phase == Phase::Roll)
-        return Action::Roll;
-    const auto &p = players[current];
-    const int reserve = (round < 5 ? 50 : 125) + interest(p.principal);
-    if (canInvest() && p.cash - offer() >= reserve)
-        return Action::Invest;
-    // Only bridge a small shortfall on the last city of a set.
-    if (phase == Phase::Decide && deeds[p.position].owner < 0 &&
-        p.cash + LoanStep - offer() >= reserve + interest(LoanStep) &&
-        canBank(current, Action::Borrow, LoanStep)) {
-        const auto set = citySet(p.position);
-        if (set.held + 1 == set.total)
-            return Action::Borrow;
-    }
-    if (p.cash - LoanStep >= reserve && canBank(current, Action::Repay, LoanStep))
-        return Action::Repay;
-    return Action::End;
-}
-
 bool Game::act(int seat, Action action, std::mt19937 &random, int amount) {
     const bool rescuing = phase == Phase::Rescue;
     if (rescuing && (seat != current ||
@@ -131,10 +109,7 @@ bool Game::act(int seat, Action action, std::mt19937 &random, int amount) {
 
 bool Game::actImpl(int seat, Action action, std::mt19937 &random, int amount) {
     if (action == Action::AutoSell && phase == Phase::Rescue) {
-        amount = -1;
-        for (int pos = 0; pos < size(); ++pos)
-            if (deeds[pos].owner == seat && (amount < 0 || resale(pos) < resale(amount)))
-                amount = pos;
+        amount = liquidation(seat);
         action = Action::Sell;
     }
     if (action == Action::Sell) {
